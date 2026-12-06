@@ -1,12 +1,10 @@
--- stdlib/snapshot.lua — (粘贴片段: 全文拼入你的脚本即可用; 无 return, 无 require)
--- 全量快照: 一次调用拿全工程结构 (替代 N+1 查询; 源自 MCP_TracksSnapshot 模式)
 std_snapshot = std_snapshot or {}
 
 function std_snapshot.tracks()
   local out = {}
   for i = 0, reaper.CountTracks(0) - 1 do
     local tr = reaper.GetTrack(0, i)
-    local _, name = reaper.GetTrackName(tr)
+    local _, name = reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "", false)
     local items = {}
     for j = 0, reaper.CountTrackMediaItems(tr) - 1 do
       local it = reaper.GetTrackMediaItem(tr, j)
@@ -18,7 +16,8 @@ function std_snapshot.tracks()
       }
     end
     out[#out + 1] = {
-      index = i, name = name,
+      index = i,
+      name = name,
       volume = reaper.GetMediaTrackInfo_Value(tr, "D_VOL"),
       pan = reaper.GetMediaTrackInfo_Value(tr, "D_PAN"),
       mute = reaper.GetMediaTrackInfo_Value(tr, "B_MUTE") == 1,
@@ -33,17 +32,26 @@ end
 function std_snapshot.project()
   local _, projfn = reaper.EnumProjects(-1, "")
   local markers = {}
+  local null_v = rawget(_G, "RAC_JSON_NULL")
   local _, nmk, nrgn = reaper.CountProjectMarkers(0)
   for i = 0, nmk + nrgn - 1 do
     local _, isrgn, pos, rgnend, name, midx = reaper.EnumProjectMarkers(i)
-    markers[#markers + 1] = { index = midx, pos = pos, name = name,
-                              is_region = isrgn, region_end = isrgn and rgnend or nil }
+    markers[#markers + 1] = {
+      index = midx,
+      pos = pos,
+      name = name,
+      is_region = isrgn,
+      region_end = isrgn and rgnend or (null_v ~= nil and null_v or false),
+    }
   end
-  return { ok = true, value = {
-    path = projfn,
-    tempo = reaper.Master_GetTempo(),
-    track_count = reaper.CountTracks(0),
-    markers = markers,
-    dirty = reaper.IsProjectDirty(0) == 1,
-  } }
+  return {
+    ok = true,
+    value = {
+      path = projfn,
+      tempo = reaper.Master_GetTempo(),
+      track_count = reaper.CountTracks(0),
+      markers = markers,
+      dirty = reaper.IsProjectDirty(0) == 1,
+    },
+  }
 end

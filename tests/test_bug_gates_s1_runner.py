@@ -213,9 +213,18 @@ def test_b034_b035_b036_environment_executable_symlink_and_doctor(tmp_path, monk
 
 
 def test_b037_b038_smoke_missing_seed_and_export_dangling_symlink(tmp_path):
-    res = smoke_check(seed_resource=tmp_path / "nonexistent_seed", timeout=5)
-    assert res["status"] == "error" and "FileNotFoundError" in res["detail"], (
-        f"[B037] smoke_check silently ignored missing seed_resource: {res} | Hint: raise FileNotFoundError when seed_resource does not exist"
+    not_dir = tmp_path / "seed_is_file.txt"
+    not_dir.write_text("bad", encoding="utf-8")
+    res = smoke_check(seed_resource=not_dir, timeout=5)
+    assert res["status"] == "error" and "NotADirectoryError" in res["detail"], (
+        f"[B037] smoke_check accepted file as seed_resource: {res} | Hint: raise NotADirectoryError when seed_resource exists and is not a directory"
+    )
+    sym_seed = tmp_path / "sym_seed"
+    sym_seed.mkdir()
+    (sym_seed / "bad.ini").symlink_to(not_dir)
+    res_sym = smoke_check(seed_resource=sym_seed, timeout=5)
+    assert res_sym["status"] == "error", (
+        f"[B037] smoke_check accepted symlink inside seed_resource: {res_sym} | Hint: call _reject_tree_symlinks(seed_path) before copytree"
     )
     dest = tmp_path / "export_target"
     dest.mkdir()

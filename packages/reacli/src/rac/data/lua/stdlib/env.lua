@@ -1,67 +1,101 @@
--- stdlib/env.lua — (粘贴片段: 全文拼入你的脚本即可用; 无 return, 无 require)
--- 轨道 envelope: get-or-create 习语 + 批量设点 + 求值 + 删除区间
--- get-or-create 是核心资产: 先查 GetTrackEnvelopeByName, 无则 action 显示一次再取
--- (action 为 toggle 语义, 已存在时绝不能调, 否则反而关掉)
 std_env = std_env or {}
 
 local function _log(log, level, msg) if log then log(level, msg) end end
 
--- action ID 映射 (cli_behavior/actions_index 交叉验证):
---   40406 = Track: View track volume envelope
---   40407 = Track: View track pan envelope
---   40867 = Track: View track mute envelope
 local ENV_ACTIONS = { Volume = 40406, Pan = 40407, Mute = 40867 }
+local NON_DB_ENVS = { Pan = true, Mute = true }
+
+local function _finite(x)
+  return type(x) == "number" and x == x and math.abs(x) ~= math.huge
+end
 
 local function _track(idx)
+  if type(idx) ~= "number" or math.type(idx) ~= "integer" or idx < 0 then
+    return nil
+  end
   return reaper.GetTrack(0, idx)
+end
+
+local function _save_selected_tracks()
+  local sel = {}
+  local n = reaper.CountSelectedTracks2(0, true)
+  for i = 0, n - 1 do
+    sel[#sel + 1] = reaper.GetSelectedTrack2(0, i, true)
+  end
+  return sel
+end
+
+local function _restore_selected_tracks(sel)
+  reaper.Main_OnCommand(40297, 0)
+  reaper.SetTrackSelected(reaper.GetMasterTrack(0), false)
+  for _, t in ipairs(sel) do
+    reaper.SetTrackSelected(t, true)
+  end
 end
 
 function std_env.get_or_create(track_idx, env_name, log)
   local tr = _track(track_idx)
   if not tr then return { ok = false, reason = "blocked:no_track_at_index" } end
+  if type(env_name) ~= "string" or env_name == "" then
+    return { ok = false, reason = "blocked:unknown_env_name" }
+  end
   local env = reaper.GetTrackEnvelopeByName(tr, env_name)
   if not env then
     local action = ENV_ACTIONS[env_name]
     if not action then return { ok = false, reason = "blocked:unknown_env_name" } end
-    -- action 作用于"当前选中轨": 必须先选中目标轨; 选中态用完即恢复
-    local prev_sel = {}
-    for i = 0, reaper.CountSelectedTracks(0) - 1 do
-      prev_sel[#prev_sel + 1] = reaper.GetSelectedTrack(0, i)
-    end
+    local prev_sel = _save_selected_tracks()
     reaper.SetOnlyTrackSelected(tr)
-    reaper.Main_OnCommand(action, 0)  -- 只在不存在时调 (toggle 语义!)
+    reaper.Main_OnCommand(action, 0)
     env = reaper.GetTrackEnvelopeByName(tr, env_name)
-    reaper.Main_OnCommand(40297, 0)  -- unselect all
-    for _, t in ipairs(prev_sel) do reaper.SetTrackSelected(t, true) end
+    _restore_selected_tracks(prev_sel)
   end
   if not env then return { ok = false, reason = "blocked:env_create_failed" } end
   _log(log, "info", "env.get_or_create track=" .. track_idx .. " " .. env_name)
-  -- 返回标识而非指针 (指针纪律: userdata 不进返回表, 序列化即垃圾)
   return { ok = true, value = { track = track_idx, name = env_name } }
 end
 
--- 内部解析 (不进公共返回): 各函数按需取指针, 用完即弃
 local function _resolve(track_idx, env_name)
   local tr = _track(track_idx)
   if not tr then return nil end
   return reaper.GetTrackEnvelopeByName(tr, env_name)
 end
 
--- 批量设点 (先清空再插入): points = {{time, db, shape}, ...}; shape 缺省 0
--- 域换算 (实机钉死, DB2SLIDER 对照):
---   写入: raw = ScaleToEnvelopeMode(scaling, linear)   [linear->raw, 写方向]
---   读出: linear = ScaleFromEnvelopeMode(scaling, raw) [raw->linear, 读方向]
---   mode=0 时两方向恒等 — 用 From 写入的 bug 会被 mode=0 掩盖 (MCP 桥同款隐患)
+local function _db_to_linear(db)
+  if db <= -150 then return 0.0 end
+  return 10 ^ (db / 20)
+end
+
 function std_env.set_points_db(track_idx, env_name, points, log)
+  if NON_DB_ENVS[env_name] then
+    return { ok = false, reason = "blocked:non_db_envelope" }
+  end
+  if type(points) ~= "table" then
+    return { ok = false, reason = "blocked:invalid_envelope_point" }
+  end
+  for _, p in ipairs(points) do
+    if type(p) ~= "table" then
+      return { ok = false, reason = "blocked:invalid_envelope_point" }
+    end
+    local t, db, shape = p[1], p[2], p[3] == nil and 0 or p[3]
+    if not _finite(t) or t < 0 or not _finite(db) or db > 120 then
+      return { ok = false, reason = "blocked:invalid_envelope_point" }
+    end
+    if type(shape) ~= "number" or math.type(shape) ~= "integer" or shape < 0 or shape > 5 then
+      return { ok = false, reason = "blocked:invalid_envelope_point" }
+    end
+  end
   local r = std_env.get_or_create(track_idx, env_name, log)
   if not r.ok then return r end
   local env = _resolve(track_idx, env_name)
   if not env then return { ok = false, reason = "blocked:env_not_found" } end
-  reaper.DeleteEnvelopePointRange(env, -0.000001, 999999999)
+  reaper.DeleteEnvelopePointRange(env, -1e9, 1e12)
+  while reaper.CountEnvelopePoints(env) > 0 do
+    reaper.DeleteEnvelopePointEx(env, -1, 0)
+  end
   local scaling = reaper.GetEnvelopeScalingMode(env)
   for _, p in ipairs(points) do
     local t, db, shape = p[1], p[2], p[3] or 0
-    local val = reaper.ScaleToEnvelopeMode(scaling, 10 ^ (db / 20))
+    local val = reaper.ScaleToEnvelopeMode(scaling, _db_to_linear(db))
     reaper.InsertEnvelopePoint(env, t, val, shape, 0, false, true)
   end
   reaper.Envelope_SortPoints(env)
@@ -69,30 +103,44 @@ function std_env.set_points_db(track_idx, env_name, points, log)
   return { ok = true, affected = { { kind = "envelope", track = track_idx, name = env_name } } }
 end
 
--- 求值: raw 经 ScaleFromEnvelopeMode 回读 linear (读方向), dB 可直接算出
 function std_env.evaluate(track_idx, env_name, time, log)
+  if not _finite(time) then
+    return { ok = false, reason = "blocked:invalid_time" }
+  end
   local tr = _track(track_idx)
   if not tr then return { ok = false, reason = "blocked:no_track_at_index" } end
   local env = reaper.GetTrackEnvelopeByName(tr, env_name)
   if not env then return { ok = false, reason = "blocked:env_not_found" } end
   local _, raw = reaper.Envelope_Evaluate(env, time, 0, 0)
+  if NON_DB_ENVS[env_name] then
+    local null_v = rawget(_G, "RAC_JSON_NULL")
+    return { ok = true, value = { raw = raw, linear = raw, db = null_v } }
+  end
   local scaling = reaper.GetEnvelopeScalingMode(env)
   local linear = reaper.ScaleFromEnvelopeMode(scaling, raw)
   local db = linear > 0 and 20 * math.log(linear, 10) or -150.0
   return { ok = true, value = { raw = raw, linear = linear, db = db } }
 end
 
--- dB → RAW 域换算 (写方向, 与 set_points_db 一致)
 function std_env.db_to_raw(track_idx, env_name, db, log)
+  if NON_DB_ENVS[env_name] then
+    return { ok = false, reason = "blocked:non_db_envelope" }
+  end
+  if not _finite(db) or db > 120 then
+    return { ok = false, reason = "blocked:invalid_db" }
+  end
   local tr = _track(track_idx)
   if not tr then return { ok = false, reason = "blocked:no_track_at_index" } end
   local env = reaper.GetTrackEnvelopeByName(tr, env_name)
   if not env then return { ok = false, reason = "blocked:env_not_found" } end
   local scaling = reaper.GetEnvelopeScalingMode(env)
-  return { ok = true, value = reaper.ScaleToEnvelopeMode(scaling, 10 ^ (db / 20)) }
+  return { ok = true, value = reaper.ScaleToEnvelopeMode(scaling, _db_to_linear(db)) }
 end
 
 function std_env.delete_range(track_idx, env_name, t1, t2, log)
+  if not _finite(t1) or not _finite(t2) or t1 >= t2 then
+    return { ok = false, reason = "blocked:invalid_time_range" }
+  end
   local tr = _track(track_idx)
   if not tr then return { ok = false, reason = "blocked:no_track_at_index" } end
   local env = reaper.GetTrackEnvelopeByName(tr, env_name)
@@ -107,5 +155,5 @@ function std_env.count_points(track_idx, env_name, log)
   if not tr then return { ok = false, reason = "blocked:no_track_at_index" } end
   local env = reaper.GetTrackEnvelopeByName(tr, env_name)
   if not env then return { ok = false, reason = "blocked:env_not_found" } end
-  return { ok = true, value = reaper.CountEnvelopePoints(env) }  -- 单返回值
+  return { ok = true, value = reaper.CountEnvelopePoints(env) }
 end

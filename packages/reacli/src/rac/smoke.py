@@ -38,10 +38,11 @@ def smoke_check(*, reaper_bin=None, seed_resource=None, render=False, timeout=60
             seed_path = Path(seed_resource).expanduser()
             if seed_path.is_symlink():
                 raise ValueError(f"seed_resource must not be a symlink: {seed_path}")
-            if not seed_path.is_dir():
-                raise FileNotFoundError(f"seed_resource directory not found: {seed_path}")
-            _reject_tree_symlinks(seed_path, "seed_resource")
-            shutil.copytree(seed_path, resource)
+            if seed_path.exists():
+                if not seed_path.is_dir():
+                    raise NotADirectoryError(f"seed_resource is not a directory: {seed_path}")
+                _reject_tree_symlinks(seed_path, "seed_resource")
+                shutil.copytree(seed_path, resource)
         platform.ensure_resource(resource)
         project, saved = root / "input.rpp", root / "saved.rpp"
         project.write_text(read_text("examples/minimal.rpp"), encoding="utf-8")

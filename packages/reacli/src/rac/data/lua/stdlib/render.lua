@@ -1,50 +1,82 @@
--- stdlib/render.lua — (粘贴片段: 全文拼入你的脚本即可用; 无 return, 无 require)
--- 渲染配置批处理 (SetRenderConfig 模式: 9 项 RENDER_* 一次就位)
--- 注意: 实际渲染执行优先用官方 `reaper -renderproject` (cli_behavior 契约);
---       脚本内渲染用 render_project (Main_OnCommand 41824, 部分场景弹窗需探针)
 std_render = std_render or {}
 
 local function _log(log, level, msg) if log then log(level, msg) end end
 
--- config 键: bounds(0自定义/1整工程/2时间选区/3region/4item/5选中region),
---   channels, srate, tail_flag, tail_ms, dither, output_file(目录或全路径), pattern
+local function _finite(x)
+  return type(x) == "number" and x == x and math.abs(x) ~= math.huge
+end
+
+local function _is_int(x)
+  return type(x) == "number" and math.type(x) == "integer"
+end
+
 function std_render.set_config(config, log)
+  if type(config) ~= "table" then
+    return { ok = false, reason = "blocked:invalid_render_config" }
+  end
+  if config.bounds ~= nil and (not _is_int(config.bounds) or config.bounds < 0 or config.bounds > 5) then
+    return { ok = false, reason = "blocked:invalid_render_bounds" }
+  end
+  if config.channels ~= nil and (not _is_int(config.channels) or config.channels < 1) then
+    return { ok = false, reason = "blocked:invalid_render_channels" }
+  end
+  if config.srate ~= nil and (not _is_int(config.srate) or config.srate <= 0) then
+    return { ok = false, reason = "blocked:invalid_render_srate" }
+  end
+  if (config.t0 ~= nil) ~= (config.t1 ~= nil) then
+    return { ok = false, reason = "blocked:invalid_render_range" }
+  end
+  if config.t0 ~= nil and (not _finite(config.t0) or not _finite(config.t1) or config.t0 < 0 or config.t1 <= config.t0) then
+    return { ok = false, reason = "blocked:invalid_render_range" }
+  end
   local set = {
-    RENDER_BOUNDSFLAG = config.bounds, RENDER_CHANNELS = config.channels,
-    RENDER_SRATE = config.srate, RENDER_TAILFLAG = config.tail_flag,
-    RENDER_TAILMS = config.tail_ms, RENDER_DITHER = config.dither,
+    RENDER_BOUNDSFLAG = config.bounds,
+    RENDER_CHANNELS = config.channels,
+    RENDER_SRATE = config.srate,
+    RENDER_TAILFLAG = config.tail_flag,
+    RENDER_TAILMS = config.tail_ms,
+    RENDER_DITHER = config.dither,
   }
   for key, val in pairs(set) do
     if val ~= nil then reaper.GetSetProjectInfo(0, key, val, true) end
   end
-  if config.output_file then
-    reaper.GetSetProjectInfo_String(0, "RENDER_FILE", config.output_file, true)
+  if config.output_file ~= nil then
+    reaper.GetSetProjectInfo_String(0, "RENDER_FILE", tostring(config.output_file), true)
+    if config.pattern == nil and tostring(config.output_file):match("%.[A-Za-z0-9]+$") then
+      reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", "", true)
+    end
   end
-  if config.pattern then
-    reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", config.pattern, true)
+  if config.pattern ~= nil then
+    reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", tostring(config.pattern), true)
   end
-  if config.t0 and config.t1 then  -- bounds=2 时需时间选区
+  if config.t0 ~= nil and config.t1 ~= nil then
+    reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", config.t0, true)
+    reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", config.t1, true)
     reaper.GetSet_LoopTimeRange(true, false, config.t0, config.t1, false)
   end
   _log(log, "info", "render.set_config applied")
   return { ok = true, affected = { { kind = "render_config" } } }
 end
 
--- 触发渲染 (整工程, 用当前 RENDER_* 配置); 弹窗风险见 cli_behavior
 function std_render.render_project(log)
-  reaper.Main_OnCommand(41824, 0)  -- File: Render project, using the most recent render settings
+  reaper.Main_OnCommand(41824, 0)
   _log(log, "info", "render.render_project triggered (41824)")
   return { ok = true, affected = { { kind = "render" } } }
 end
 
--- 读当前渲染配置 (核验用)
 function std_render.get_config(log)
   local _, rf = reaper.GetSetProjectInfo_String(0, "RENDER_FILE", "", false)
   local _, rp = reaper.GetSetProjectInfo_String(0, "RENDER_PATTERN", "", false)
-  return { ok = true, value = {
-    bounds = reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 0, false),
-    channels = reaper.GetSetProjectInfo(0, "RENDER_CHANNELS", 0, false),
-    srate = reaper.GetSetProjectInfo(0, "RENDER_SRATE", 0, false),
-    output_file = rf, pattern = rp,
-  } }
+  return {
+    ok = true,
+    value = {
+      bounds = reaper.GetSetProjectInfo(0, "RENDER_BOUNDSFLAG", 0, false),
+      channels = reaper.GetSetProjectInfo(0, "RENDER_CHANNELS", 0, false),
+      srate = reaper.GetSetProjectInfo(0, "RENDER_SRATE", 0, false),
+      start_pos = reaper.GetSetProjectInfo(0, "RENDER_STARTPOS", 0, false),
+      end_pos = reaper.GetSetProjectInfo(0, "RENDER_ENDPOS", 0, false),
+      output_file = rf,
+      pattern = rp,
+    },
+  }
 end

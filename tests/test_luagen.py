@@ -19,7 +19,7 @@ def compiler():
 
 def test_generated_script_behavior_anchor(tmp_path, compiler):
     script = generate({"ops": [{"op": "track.create", "args": [0, "anchor"]}]}, tmp_path / "anchor.lua")
-    assert hashlib.sha256(script.read_bytes()).hexdigest() == "2661c07f0ac580fb76274ee5b7149c4781d6ad8f7af50771daf734b0dc81b990"
+    assert hashlib.sha256(script.read_bytes()).hexdigest() == "b2002957f0e9c9200e660cfff0cf8280aa2496b968dd2ded7c42327f79ecb04d"
 
 
 def test_strings_controls_and_table_keys_are_valid_lua(tmp_path, compiler):
