@@ -93,7 +93,7 @@ def main() -> None:
     checks = {"reaper-parser": verify_parser(out / "reaper-parser"), "reacli": checker.check_dist(out / "reacli", ROOT / "packages/reacli")}
     agent = (ROOT / "integrations/agents/reaper-agent-cli").resolve()
     files = [("reaper-agent-cli/" + i.relative_to(agent).as_posix(), i) for i in _source_files(agent) if "__pycache__" not in i.parts and i.suffix != ".pyc" and i.name != "runtime.json"]
-    files += [("reaper-agent-cli/examples/" + n, ROOT / "examples" / n) for n in ("create_project.py", "data_roundtrip.py")]
+    files += [("reaper-agent-cli/examples/" + n, ROOT / "examples" / n) for n in ("create_project.py", "data_roundtrip.py", "fastpath_020.py")]
     zip_files(out / "reaper-agent-cli.zip", files, [agent, ROOT / "examples"])
     site = ROOT / "apps/reaperdoc/dist"
     if not (site / "index.html").is_file(): raise ValueError("Build ReaperDoc before building a candidate")
@@ -103,7 +103,7 @@ def main() -> None:
     _copy_regular(ROOT / "schema/rpp/generated/runtime.json", out / "rpp-schema.json")
     for n in ("LICENSE", "THIRD_PARTY_NOTICES.md"): _copy_regular(ROOT / "schema/rpp" / n, out / ("rpp-schema-" + n))
     _copy_regular(ROOT / "docs/ecosystem/publication.json", out / "publication.json")
-    zip_files(out / "examples.zip", [(i.name, i) for i in [ROOT / "examples/data_roundtrip.py", ROOT / "examples/create_project.py"]], [ROOT / "examples"])
+    zip_files(out / "examples.zip", [(i.name, i) for i in [ROOT / "examples/data_roundtrip.py", ROOT / "examples/create_project.py", ROOT / "examples/fastpath_020.py"]], [ROOT / "examples"])
     if (ROOT / "docs/ecosystem/README.md").exists(): _copy_regular(ROOT / "docs/ecosystem/README.md", out / "README.md")
     manifest = {"status": "candidate; publication prerequisites recorded separately", "source_commit": sc, "working_tree_dirty": dirty, "schema": json.loads((out / "rpp-schema.json").read_text(encoding="utf-8"))["meta"], "compatibility": json.loads((agent / "compatibility.json").read_text(encoding="utf-8")), "checks": checks, "artifacts": [{"file": i.relative_to(out).as_posix(), "bytes": i.stat().st_size, "sha256": digest(i)} for i in sorted(out.rglob("*")) if i.is_file()]}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

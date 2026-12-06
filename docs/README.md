@@ -5,6 +5,9 @@ for installation and a working example. Both open with a name table, because the
 project uses two distributions with distinct import names (`reacli` / `rac`,
 `reaper-parser` / `reaper_parser`).
 
+- [Migrating from 0.1.0 to 0.2.0](migration-0.2.0.md) ([中文迁移指南](migration-0.2.0.zh-CN.md)):
+  backward-compatibility guarantees, `validate()` API preflight notes, workspace skill refresh,
+  and `0.1.0 -> 0.2.0` single-command fast-path upgrades.
 - [Environment setup](environment.md): Python, Lua, REAPER, Linux displays,
   macOS CoreAudio, resource initialization and troubleshooting.
 - [API and behavior](api.md): Python modules, CLI output and exit codes, proofs,

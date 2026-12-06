@@ -246,3 +246,73 @@ def test_s3_g06_dev_trajectory_reflection_gates(tmp_path: Path) -> None:
             f"Project-less or --include 'reacli run' failed: ops=({rc_run},{out_run}) inc=({rc_inc},{out_inc})",
             "Allow omitting --project and loading helper Lua files via --include in 'reacli run'.",
         )
+
+
+def test_s3_g08_fastpath_020_example_and_migration_docs(tmp_path: Path) -> None:
+    mig_en = ROOT / "docs/migration-0.2.0.md"
+    mig_zh = ROOT / "docs/migration-0.2.0.zh-CN.md"
+    readme_en = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme_zh = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+    req_mig = ("check_reaper_api", "rpp inspect", "reacli run", "reacli check", "reacli render", ".reacli-toolkit")
+    _gate(
+        "S3-G08A",
+        mig_en.is_file()
+        and mig_zh.is_file()
+        and all(k in mig_en.read_text(encoding="utf-8") for k in req_mig)
+        and all(k in mig_zh.read_text(encoding="utf-8") for k in req_mig)
+        and "docs/migration-0.2.0.md" in readme_en
+        and "docs/migration-0.2.0.zh-CN.md" in readme_zh
+        and "examples/fastpath_020.py" in readme_en
+        and "examples/fastpath_020.py" in readme_zh,
+        "0.1.0->0.2.0 migration guides or README fast-path links are missing or incomplete",
+        "Keep bilingual docs/migration-0.2.0*.md and README fast-path/skill examples synced.",
+    )
+
+    skill_txt = (ROOT / "integrations/agents/reaper-agent-cli/SKILL.md").read_text(encoding="utf-8")
+    py_block = skill_txt.split("```python\n", 1)[1].split("```", 1)[0]
+    skill_ws = tmp_path / "skill_snippet_ws"
+    skill_ws.mkdir()
+    seed_doc = parse(read_text("examples/minimal.rpp"))
+    tr_el = patch.ensure_line
+    seed_rpp = (
+        '<REAPER_PROJECT 0.1 "7.77" 0\n'
+        '  <TRACK {11111111-1111-4111-8111-111111111111}\n'
+        '    NAME Track0\n'
+        '    <ITEM\n'
+        '      POSITION 0.0\n'
+        '      LENGTH 1.0\n'
+        '    >\n'
+        '  >\n'
+        '>\n'
+    )
+    (skill_ws / "input.rpp").write_text(seed_rpp, encoding="utf-8")
+    del seed_doc, tr_el
+    proc_snip = subprocess.run([sys.executable, "-c", py_block], cwd=skill_ws, capture_output=True, text=True)
+    _gate(
+        "S3-G08B",
+        proc_snip.returncode == 0 and (skill_ws / "output/project.rpp").is_file(),
+        f"SKILL.md embedded Python RPP snippet failed: rc={proc_snip.returncode} stderr={proc_snip.stderr}",
+        "Ensure the Python RPP editing snippet in SKILL.md matches current rac.rpp.patch signatures.",
+    )
+
+    fp_script = ROOT / "examples/fastpath_020.py"
+    off_dir = tmp_path / "fp_offline"
+    proc_off = subprocess.run([sys.executable, str(fp_script), str(off_dir), "--offline-only"], capture_output=True, text=True)
+    off_json = json.loads(proc_off.stdout) if proc_off.returncode == 0 and proc_off.stdout.strip() else {}
+    _gate(
+        "S3-G08C",
+        proc_off.returncode == 0 and off_json.get("ok") is True and off_json["caught_hallucination"]["name"] == "SetTrackVolume",
+        f"examples/fastpath_020.py --offline-only failed: rc={proc_off.returncode} stderr={proc_off.stderr} out={proc_off.stdout}",
+        "Ensure examples/fastpath_020.py runs cleanly offline and reports caught_hallucination + rpp inspect.",
+    )
+
+    if os.environ.get("RAC_TEST_LIVE") == "1":
+        live_dir = tmp_path / "fp_live"
+        proc_live = subprocess.run([sys.executable, str(fp_script), str(live_dir)], capture_output=True, text=True)
+        live_json = json.loads(proc_live.stdout) if proc_live.returncode == 0 and proc_live.stdout.strip() else {}
+        _gate(
+            "S3-G08D",
+            proc_live.returncode == 0 and live_json.get("ok") is True and live_json.get("live_run", {}).get("audio_verified") is True,
+            f"examples/fastpath_020.py live mode failed: rc={proc_live.returncode} stderr={proc_live.stderr} out={proc_live.stdout}",
+            "Ensure examples/fastpath_020.py completes one-step run + render + verify audio when RAC_TEST_LIVE=1.",
+        )

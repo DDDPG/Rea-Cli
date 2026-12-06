@@ -3,6 +3,20 @@
 Install Rea-Cli from the repository root and complete the
 [REAPER environment setup](../docs/environment.md) before running live examples.
 
+## 0.2.0 fast-path walkthrough (offline + live)
+
+```bash
+python examples/fastpath_020.py ./demo/fastpath-offline --offline-only
+python examples/fastpath_020.py ./demo/fastpath-live
+```
+
+Demonstrates `0.2.0`'s static ReaScript API preflight (`check_api` catching a
+hallucinated `reaper.SetTrackVolume` call with ranked official signature suggestions),
+compact batch API lookup (`reacli knowledge api ... --compact`), offline RPP
+patching + `reacli rpp inspect`, and (unless `--offline-only` is passed) one-step
+headless REAPER execution + WAV rendering (`reacli run --code ... --save-as ... --render ...`)
+followed by `reacli verify audio`.
+
 ## Create and verify a track
 
 ```bash

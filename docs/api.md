@@ -3,7 +3,9 @@
 [Documentation](README.md) · [Quick start](../README.md) ·
 [Environment setup](environment.md) · [Developer handbook](../reference/README.md)
 
-The distribution is `reacli`; Python code imports `rac`. This is an alpha API.
+The distribution is `reacli`; Python code imports `rac`. See
+[Migrating from 0.1.0 to 0.2.0](migration-0.2.0.md) ([中文](migration-0.2.0.zh-CN.md))
+for the `0.2.0` fast-path additions and upgrade notes.
 The examples below describe the current implementation and its boundaries.
 
 ## Parser and audio workflow APIs
@@ -101,7 +103,7 @@ from this checkout with `python -m pip install ./packages/reaper-parser './packa
 ## Generate or write Lua
 
 ```python
-from rac.luagen import generate, validate
+from rac.luagen import check_api, generate, suggest_api, validate
 
 script = generate({"ops": [
     {"op": "track.create", "args": [0, "Vocal"]},
@@ -109,21 +111,30 @@ script = generate({"ops": [
     {"op": "marker.add", "args": [1, 0.0, "Start"]},
 ]}, "edit.lua")
 
-validate(script)  # useful separately for hand-written or later-edited scripts
+validate(script)  # checks Lua syntax + native reaper.* API names and arity
+issues = check_api("reaper.SetTrackVolume(tr, 0.5)\n", allow_defer=False)
+candidates = suggest_api("SetTrackVolume")
 ```
 
-`generate(intent, out_path=None)` returns the written `Path` and immediately
-runs `luac -p`. It accepts only operations in
+`generate(intent, out_path=None)` returns the written `Path`, creates missing
+parent directories automatically, and immediately runs `luac -p` plus static API
+validation. It accepts only operations in
 [`OP_REGISTRY`](../packages/reacli/src/rac/luagen/generator.py), validates their argument types,
 and includes the required library snippets in the generated script. The
 operation set covers selected track, item, marker, envelope, FX, MIDI, render,
 project, and routing edits; it is not the entire ReaScript API.
 
-The output file's parent directory must exist. An explicit output file is
+`validate(path, luac_bin=None, *, check_reaper_api=True, allow_defer=True)` runs
+both `luac -p` and `check_api(...)` against the 855 official signatures in
+`api_index.json` (accounting for optional REAPER string-out buffers and tail-call
+expansion). Pass `allow_defer=False` when validating headless scripts so
+`reaper.defer` / `reaper.runloop` loops are rejected before REAPER hangs, and pass
+`check_reaper_api=False` only when targeting third-party extensions outside native
+REAPER. An explicit output file is
 overwritten; an omitted output path creates a unique temporary file owned by
 the caller. Compiler discovery accepts Lua 5.3/5.4. An incompatible explicit
 `luac_bin` or `RAC_LUAC_BIN` fails rather than silently selecting another version.
-Syntax failures raise `SyntaxError`; invalid intent raises `ValueError` or
+Syntax failures raise `SyntaxError`; API preflight failures or invalid intent raise `ValueError` or
 `TypeError`; unavailable compilers raise `rac.environment.EnvironmentError`.
 
 For custom ReaScript, export the templates and edit `body()` in `entry.lua`.
@@ -291,17 +302,24 @@ decoded PCM would exceed 256 MiB.
 
 ## CLI commands and exit codes
 
-Use `reacli --help` for the command inventory. Individual execution, pool,
-initialization, resource-export, and doctor commands accept `--help`.
+Use `reacli --help` for the command inventory. Every subcommand accepts `-h`,
+`--help`, or `help`, and knowledge commands also accept `--json`.
 
 ```bash
 reacli rpp validate project.rpp
+reacli rpp inspect project.rpp
 reacli rpp get project.rpp tracks
+reacli rpp get project.rpp project:TEMPO
 reacli rpp get project.rpp track:0:VOLPAN
+reacli rpp get project.rpp track:0:item:0:MUTE
 reacli rpp diff before.rpp after.rpp
-reacli knowledge rpp track:VOLPAN
-reacli knowledge api GetTrack
-reacli verify audio tone.wav --expect duration=1 not_silent=1 no_clipping=1
+reacli knowledge rpp MUTESOLO
+reacli knowledge api GetTrack InsertTrackAtIndex --compact
+reacli knowledge search envelope
+reacli check edit.lua --headless
+reacli run [--project project.rpp] [--include helper.lua] --code 'RUN.result={n=reaper.CountTracks(0)}' [--save-as edited.rpp] [--render preview.wav --srate 48000 --channels 2]
+reacli render project.rpp out.wav --srate 48000 --channels 2
+reacli verify audio tone.wav duration=1.0 tol=0.05 not_silent no_clipping
 reacli exec --project project.rpp --script edit.lua --save-as edited.rpp
 reacli pool exec --jobs jobs.json --workers 2 --workers-root ./workers
 ```

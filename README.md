@@ -6,7 +6,8 @@
 <p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> ·
   <a href="docs/README.md">Documentation</a> ·
-  <a href="examples/create_project.py">Example</a>
+  <a href="docs/migration-0.2.0.md">Migrating from 0.1.0</a> ·
+  <a href="examples/fastpath_020.py">0.2.0 Fast-Path Example</a>
 </p>
 
 ---
@@ -101,6 +102,95 @@ a checkout.
 
 See the [three-harness quick start](docs/harness/README.md) and the
 [one-instruction showcase brief](integrations/agents/acceptance/showcase-brief.md).
+
+## What's new in 0.2.0: fast paths, API validator & optimized skill
+
+**Upgrading from `0.1.0`?** Every `0.1.0` Python module and CLI subcommand remains
+100% backward-compatible. See **[Migrating from 0.1.0 to 0.2.0](docs/migration-0.2.0.md)**
+for side-by-side workflow upgrades, behavioral refinements (`validate()` API preflight),
+and refreshing an existing `.claude` / `.agents` / `.qwen` workspace skill in place.
+
+### Case 1 — One-shot offline RPP inspection & batch knowledge lookup (no REAPER)
+
+Inspect an entire `.rpp` project (tempo, sample rate, render settings, markers,
+master FX, tracks, dB/linear volume, pan, mute/solo, receives, envelopes, items
+and MIDI notes) or batch-query native APIs in a single call:
+
+```bash
+reacli rpp inspect ./quickstart/minimal.rpp
+reacli rpp get ./quickstart/minimal.rpp project:TEMPO
+reacli knowledge api CountTracks InsertTrackAtIndex AddProjectMarker --compact
+reacli knowledge rpp MUTESOLO
+reacli knowledge search envelope
+```
+
+### Case 2 — Static ReaScript Lua preflight (<20 ms, syntax + 855 APIs + arity)
+
+Catch hallucinated `reaper.*` function names, wrong argument counts, and headless
+`reaper.defer()` hangs before launching REAPER:
+
+```bash
+reacli check ./authored.lua --headless
+```
+
+Or directly from Python:
+
+```python
+from rac.luagen import check_api
+
+issues = check_api(
+    'local tr = reaper.GetTrack(0, 0)\n'
+    'reaper.SetTrackVolume(tr, 0.5)\n',
+    allow_defer=False,
+)
+print(issues[0]["code"], [s["lua_signature"] for s in issues[0]["suggestions"][:2]])
+```
+
+### Case 3 — One-step headless REAPER execution, helper inclusion & WAV render
+
+`reacli run` seeds a blank `minimal.rpp` automatically when `--project` is omitted,
+validates `--code` / `--ops` / `--include`, runs isolated headless REAPER, saves
+the updated `.rpp`, and optionally renders PCM WAV in one command:
+
+```bash
+reacli run \
+  --code 'reaper.SetCurrentBPM(0, 128, true); reaper.InsertTrackAtIndex(0, true); local tr = reaper.GetTrack(0, 0); reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "Lead", true); RUN.result = {tracks = reaper.CountTracks(0)}' \
+  --save-as ./demo/fast/session.rpp \
+  --render ./demo/fast/preview.wav --srate 48000 --channels 2
+
+reacli render ./demo/fast/session.rpp ./demo/fast/master.wav --srate 48000 --channels 2
+reacli verify audio ./demo/fast/preview.wav duration=1.0 tol=0.5 no_clipping
+```
+
+Run the end-to-end `0.2.0` walkthrough script offline or with live REAPER:
+
+```bash
+python examples/fastpath_020.py ./demo/fastpath-offline --offline-only
+python examples/fastpath_020.py ./demo/fastpath-live
+```
+
+### Companion `reaper-agent-cli` skill & ready-to-use prompts
+
+The `0.2.0` [reaper-agent-cli skill](integrations/agents/reaper-agent-cli/SKILL.md)
+is a compact, self-contained 57-line contract paired with `scripts/toolkit.py`
+(`TOOL`). Installing it into a workspace (`--harness claude|codex|qwen|all`) binds
+an isolated Python environment (`rac`, `reaper_parser`, `numpy`, `soundfile`) and
+dedicated `RAC_REAPER_RESOURCE`:
+
+- **`TOOL` fast paths:** `TOOL rac rpp inspect`, `TOOL rac knowledge api ... --compact`,
+  `TOOL check script.lua --headless`, `TOOL run [--project P] [--include helper.lua] --code '...' [--save-as out.rpp] [--render out.wav]`, and `TOOL render in.rpp out.wav`.
+- **Anti-hallucination & low-token discipline:** Skips upfront `doctor` and
+  reference-reading ceremonies, embeds canonical 0-based ReaScript signatures and
+  EEL2 `@init` rules inline, and enforces proportional single-pass verification.
+
+Ready-to-copy prompts after installing the skill into your project workspace:
+
+| Scenario | Example prompt (Claude Code `/reaper-agent-cli`, Codex `$reaper-agent-cli`, or Qwen Code) |
+|---|---|
+| **Surgical offline RPP edit** | `Use reaper-agent-cli to inspect session.rpp offline, set tempo to 132 BPM, attenuate Track 0 by 3 dB, add a "Drop" marker at 8.0 s, save output/edited.rpp preserving untouched chunks, and verify with rpp inspect.` |
+| **Headless MIDI + FX + WAV** | `Use reaper-agent-cli to build a 4-bar 120 BPM C-minor ReaSynth + ReaEQ bassline from scratch in one run, save output/bass.rpp, render output/bass.wav at 48 kHz stereo, and verify non-silent unclipped audio.` |
+| **Lua ReaScript module + test** | `Use reaper-agent-cli to write a reusable Lua helper normalize_pans.lua using native ReaScript APIs, preflight it with TOOL check --headless, test it via TOOL run --include normalize_pans.lua, and save JSON readback.` |
+| **Custom JSFX DSP authoring** | `Use reaper-agent-cli to write an EEL2 soft-clipper JSFX into $RAC_REAPER_RESOURCE/Effects/, insert it on a 440 Hz tone track, render output/clipped.wav via TOOL render, and verify peak ceiling and dominant frequency.` |
 
 ## Names at a glance
 
@@ -343,6 +433,7 @@ separately. No checkout or persistent MCP server is required by the installed bu
 
 ## Documentation
 
+- [Migrating from 0.1.0 to 0.2.0](docs/migration-0.2.0.md) · [从 0.1.0 迁移到 0.2.0](docs/migration-0.2.0.zh-CN.md)
 - [Setup and prerequisites](docs/environment.md)
 - [Python API and CLI behavior](docs/api.md)
 - [Validation records](docs/validation.md)

@@ -1,6 +1,6 @@
 # 在 Claude Code、Codex、Qwen Code 中使用 ReaCli
 
-[English](README.md) · [接口说明](../ecosystem/api.zh-CN.md)
+[English](README.md) · [接口说明](../ecosystem/api.zh-CN.md) · [从 0.1.0 迁移](../migration-0.2.0.zh-CN.md)
 
 这是一套 CLI toolkit：harness 中的 agent 编写代码，通过本地 shell 调用 ReaCli，
 再验证 REAPER 保存工程和音频。不安装 MCP 服务、常驻 daemon 或新的模型账户。
@@ -67,11 +67,14 @@ REAPER。安装器不会自动关闭沙箱或改写审批策略；技能也不�
 以 Codex 技能路径为例；另两个 harness 将 `.agents` 换成 `.claude` 或 `.qwen`：
 
 ```sh
-python .agents/skills/reaper-agent-cli/scripts/toolkit.py doctor --profile offline --json
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py rac rpp inspect session.rpp
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py rac knowledge api CountTracks InsertTrackAtIndex --compact
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py check authored.lua --headless
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py run --code 'RUN.result={tempo=reaper.Master_GetTempo()}' --save-as out.rpp --render out.wav
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py render out.rpp master.wav --srate 48000 --channels 2
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py compose --force authored.body.lua authored.lua
 python .agents/skills/reaper-agent-cli/scripts/toolkit.py doctor --profile full --json
-python .agents/skills/reaper-agent-cli/scripts/toolkit.py rac init
 python .agents/skills/reaper-agent-cli/scripts/toolkit.py templates ./new-starters
-python .agents/skills/reaper-agent-cli/scripts/toolkit.py compose authored.body.lua authored.lua
 python .agents/skills/reaper-agent-cli/scripts/toolkit.py python authored.py
 ```
 

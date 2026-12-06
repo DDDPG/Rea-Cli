@@ -481,12 +481,12 @@
     {
       "destination": "integrations/agents/README.md",
       "description": "Current standalone agent bundle documentation",
-      "destination_sha256": "01a4314f42042bc001fc71a186ebb06168015dd254d49f3b1c93d0eff106dd41"
+      "destination_sha256": "1cd5872a875727fb904038183d8b28f89a3fcc0e84cf7e586731c2210bcf0893"
     },
     {
       "destination": "integrations/agents/reaper-agent-cli/SKILL.md",
       "description": "Current standalone agent bundle documentation",
-      "destination_sha256": "99dfcd341946fcd0ab88ef2eb71ec92c540f09e1320d3d8f82a836644b7891e4"
+      "destination_sha256": "fbdc89a9a615de1a375bb445cc46854eb2b8b1a6c00f436eddd68c3958a90d6d"
     },
     {
       "destination": "integrations/agents/reaper-agent-cli/reference/quickstart.md",

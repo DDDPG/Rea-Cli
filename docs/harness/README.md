@@ -1,6 +1,6 @@
 # ReaCli in Claude Code, Codex and Qwen Code
 
-[中文](README.zh-CN.md) · [Shared APIs](../ecosystem/api.md)
+[中文](README.zh-CN.md) · [Shared APIs](../ecosystem/api.md) · [Migrating from 0.1.0](../migration-0.2.0.md)
 
 This is a CLI toolkit: the harness writes code, invokes local shell commands, and
 checks REAPER outputs. There is no MCP server, daemon or new model account.
@@ -83,11 +83,14 @@ headless mode; naming the skill works across all three.
 Use the `scripts/toolkit.py` within the chosen installed skill, with Python 3.10+:
 
 ```sh
-python .agents/skills/reaper-agent-cli/scripts/toolkit.py doctor --profile offline --json
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py rac rpp inspect session.rpp
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py rac knowledge api CountTracks InsertTrackAtIndex --compact
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py check authored.lua --headless
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py run --code 'RUN.result={tempo=reaper.Master_GetTempo()}' --save-as out.rpp --render out.wav
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py render out.rpp master.wav --srate 48000 --channels 2
+python .agents/skills/reaper-agent-cli/scripts/toolkit.py compose --force authored.body.lua authored.lua
 python .agents/skills/reaper-agent-cli/scripts/toolkit.py doctor --profile full --json
-python .agents/skills/reaper-agent-cli/scripts/toolkit.py rac init
 python .agents/skills/reaper-agent-cli/scripts/toolkit.py templates ./new-starters
-python .agents/skills/reaper-agent-cli/scripts/toolkit.py compose authored.body.lua authored.lua
 python .agents/skills/reaper-agent-cli/scripts/toolkit.py python authored.py
 ```
 

@@ -6,7 +6,8 @@
 <p align="center">
   <a href="README.md">English</a> · 简体中文 ·
   <a href="docs/README.md">文档</a> ·
-  <a href="examples/create_project.py">完整示例</a>
+  <a href="docs/migration-0.2.0.zh-CN.md">从 0.1.0 迁移</a> ·
+  <a href="examples/fastpath_020.py">0.2.0 提效示例</a>
 </p>
 
 ---
@@ -90,6 +91,81 @@ python integrations/agents/reaper-agent-cli/scripts/install.py --source . --proj
 
 详见[三个 harness 的快速接入](docs/harness/README.zh-CN.md)和
 [一句指令 showcase 需求](integrations/agents/acceptance/showcase-brief.md)。
+
+## 0.2.0 升级亮点：单步快路径、API 防幻觉预检与配套 Skill
+
+**正在使用 `0.1.0`？** `0.1.0` 的全部 Python 接口与 CLI 子命令在 `0.2.0` 中 **100% 原样兼容**。
+升级命令、行为增强细节（如 `validate()` 默认开启原生 API 静态预检）以及原地刷新 `.claude` / `.agents` / `.qwen` 项目级 Skill 的方法，请查阅 **[从 0.1.0 迁移到 0.2.0 指南](docs/migration-0.2.0.zh-CN.md)**。
+
+### 用例 1 —— 离线全量盘点 RPP 与批量紧凑查询知识库（无需启动 REAPER）
+
+一条命令输出整个 `.rpp` 的采样率、曲速、渲染配置、标记、总线 FX 以及每条轨道的线性/dB 音量、声像、Mute/Solo、发送路由、包络、媒体项和 MIDI 音符，或一次批量查询多个原生 API 签名：
+
+```bash
+reacli rpp inspect ./quickstart/minimal.rpp
+reacli rpp get ./quickstart/minimal.rpp project:TEMPO
+reacli knowledge api CountTracks InsertTrackAtIndex AddProjectMarker --compact
+reacli knowledge rpp MUTESOLO
+reacli knowledge search envelope
+```
+
+### 用例 2 —— `<20 ms` 静态 ReaScript Lua 预检（语法 + 855 个原生 API + 参数个数）
+
+在启动 REAPER 之前离线拦截幻觉 API（如 `reaper.SetTrackVolume`）、参数个数错误以及会导致无头宿主挂死的 `reaper.defer()`，并直接返回高相关度官方签名建议：
+
+```bash
+reacli check ./authored.lua --headless
+```
+
+在 Python 中直接调用：
+
+```python
+from rac.luagen import check_api
+
+issues = check_api(
+    'local tr = reaper.GetTrack(0, 0)\n'
+    'reaper.SetTrackVolume(tr, 0.5)\n',
+    allow_defer=False,
+)
+print(issues[0]["code"], [s["lua_signature"] for s in issues[0]["suggestions"][:2]])
+```
+
+### 用例 3 —— 单命令无头执行、加载外部 Lua 模块与直出 WAV 渲染
+
+`reacli run` 在省略 `--project` 时会自动以内置 `minimal.rpp` 作为空白起点，先完成静态预检，再在隔离宿主中一次性完成脚本执行、工程另存与音频渲染：
+
+```bash
+reacli run \
+  --code 'reaper.SetCurrentBPM(0, 128, true); reaper.InsertTrackAtIndex(0, true); local tr = reaper.GetTrack(0, 0); reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "Lead", true); RUN.result = {tracks = reaper.CountTracks(0)}' \
+  --save-as ./demo/fast/session.rpp \
+  --render ./demo/fast/preview.wav --srate 48000 --channels 2
+
+reacli render ./demo/fast/session.rpp ./demo/fast/master.wav --srate 48000 --channels 2
+reacli verify audio ./demo/fast/preview.wav duration=1.0 tol=0.5 no_clipping
+```
+
+也可以直接运行仓库内置的 `0.2.0` 提效全流程示例脚本（支持纯离线模式与实机 REAPER 模式）：
+
+```bash
+python examples/fastpath_020.py ./demo/fastpath-offline --offline-only
+python examples/fastpath_020.py ./demo/fastpath-live
+```
+
+### 配套 `reaper-agent-cli` Skill 架构与开箱即用提示词
+
+`0.2.0` 对 [reaper-agent-cli Skill](integrations/agents/reaper-agent-cli/SKILL.md) 进行了面向 Agent Token 效率与零幻觉的深度重写（仅 57 行自包含契约 + 绑定执行入口 `scripts/toolkit.py`）：
+
+- **`TOOL` 统一单步入口：** 支持 `TOOL rac rpp inspect`、`TOOL rac knowledge api ... --compact`、`TOOL check script.lua --headless`、`TOOL run [--project P] [--include helper.lua] --code '...' [--save-as out.rpp] [--render out.wav]` 与 `TOOL render in.rpp out.wav`，自动绑定隔离 Python 环境与独立 `RAC_REAPER_RESOURCE`。
+- **零冗余上下文与按比例单次验收：** 免除前置 `doctor` 与多文件串联阅读开销，内联 0-based ReaScript 标准签名、PPQ 换算及 JSFX EEL2 `@init` 函数定义红线，要求按产物类型做单次精准验收后立即收尾。
+
+在工作区安装好 Skill 后，可直接复制以下提示词交给 **Claude Code**（`/reaper-agent-cli`）、**Codex**（`$reaper-agent-cli`）或 **Qwen Code**：
+
+| 典型任务场景 | 推荐 Agent 提示词用例 |
+|---|---|
+| **离线无损修改 RPP** | `使用 reaper-agent-cli skill 离线盘点 session.rpp，将曲速改为 132 BPM，第 0 轨衰减 3 dB，在 8.0 秒处添加标记 "Drop"，无损另存为 output/edited.rpp 并用 rpp inspect 校验。` |
+| **一步构建 MIDI + 原生 FX + 渲染** | `使用 reaper-agent-cli skill 从零单步构建 4 小节 120 BPM 的 ReaSynth + ReaEQ 低音工程，保存 output/bass.rpp 并渲染 48kHz 双声道 output/bass.wav，校验音频非静音且无削波。` |
+| **编写 ReaScript 模块并实机自测** | `使用 reaper-agent-cli skill 编写原生 Lua 脚本 normalize_pans.lua，先用 TOOL check --headless 静态预检，再用 TOOL run --include normalize_pans.lua 在无头 REAPER 中实测并输出 JSON 回读结果。` |
+| **自定义 JSFX (EEL2) 音频处理** | `使用 reaper-agent-cli skill 编写一个 EEL2 软削波 JSFX 放入 $RAC_REAPER_RESOURCE/Effects/，挂在 440Hz 测试音轨上，用 TOOL render 渲染 output/clipped.wav 并验证主频与峰值上限。` |
 
 ## 名称速查
 
@@ -313,6 +389,7 @@ scripts/     环境引导与发行包检查
 
 ## 文档入口
 
+- [从 0.1.0 迁移到 0.2.0](docs/migration-0.2.0.zh-CN.md) · [Migrating from 0.1.0](docs/migration-0.2.0.md)
 - [环境配置与前置要求](docs/environment.md)
 - [Python API 与 CLI 行为](docs/api.md)
 - [验证记录](docs/validation.md)

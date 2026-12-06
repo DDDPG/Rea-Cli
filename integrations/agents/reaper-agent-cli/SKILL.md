@@ -31,7 +31,7 @@ doc = parse("input.rpp")
 tr = doc.project.tracks[0]
 tr.volume = 10 ** (-6.0 / 20.0)
 tr.items[0].position = 2.0
-patch.set_value(patch.ensure_line(doc, doc.root, "TEMPO", ["120", "4", "4"]), 0, "140", section="project")
+patch.set_value(doc, patch.ensure_line(doc, doc.root, "TEMPO", ["120", "4", "4"]), 0, "140", section="project")
 patch.set_marker(doc, 1, 4.0, "Chorus")
 Path("output").mkdir(parents=True, exist_ok=True)
 doc.save("output/project.rpp", overwrite=True)
