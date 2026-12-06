@@ -9,14 +9,14 @@ description: Operate local REAPER through the ReaCli CLI toolkit. Use for RPP ed
 
 ## 1. One-Command Fast Paths
 
-- **Inspect `.rpp` offline:** `python3 TOOL rac rpp inspect input.rpp` -> JSON with `samplerate`, `tempo`, `render`, `markers`, `master_fx`, and per-track `volume` (linear), `volume_db`, `pan`, `muted`, `solo`, `folder_depth`, `receives`, `fx`, `envelopes`, `items`/`takes`/`midi_notes`.
+- **Inspect `.rpp` offline:** `python3 TOOL rac rpp inspect input.rpp` -> JSON with `samplerate`, `tempo`, `render`, `markers`, `master_fx`, and per-track `volume` (linear), `volume_db`, `pan`, `muted`, `solo`, `mutesolo`, `folder_depth`, `receives`, `fx`, `envelopes`, `items`/`mute_values`/`takes`/`midi_notes`. Direct token read (0-based): `python3 TOOL rac rpp get input.rpp track:0:item:0:MUTE` or `project:TEMPO`.
 - **Query/search specs (batch):**
   `python3 TOOL rac knowledge api CountTracks InsertTrackAtIndex AddProjectMarker --compact`
   `python3 TOOL rac knowledge rpp MUTESOLO` | `python3 TOOL rac knowledge search envelope`
 - **Static Lua preflight (<20 ms, syntax + 855 APIs + arity):** `python3 TOOL check answer.lua [--headless]`
-- **One-step headless REAPER run + save + render:**
-  `python3 TOOL run --project input.rpp --code 'RUN.result={tempo=reaper.Master_GetTempo()}' [--save-as output/project.rpp] [--render output/out.wav --srate 48000 --channels 2]`
-  Or ops: `python3 TOOL run --project input.rpp --ops '[{"op":"project.set_tempo","args":[128]}]' --save-as output/project.rpp`
+- **One-step headless REAPER run + save + render (`--project` optional; omit to start from blank `minimal.rpp`):**
+  `python3 TOOL run [--project input.rpp] --code 'RUN.result={tempo=reaper.Master_GetTempo()}' [--save-as output/project.rpp] [--render output/out.wav --srate 48000 --channels 2]`
+  Or ops: `python3 TOOL run --ops '[{"op":"track.create","args":[0,"L"]},{"op":"track.set_pan","args":[0,-0.5]}]' --save-as output/project.rpp`
 - **Verify WAV offline:** `python3 TOOL rac verify audio output/out.wav duration=2.0 tol=0.1 not_silent no_clipping`
 
 ## 2. Static Python RPP Editing (`python3 TOOL python -c "..."`)
@@ -36,7 +36,7 @@ patch.set_marker(doc, 1, 4.0, "Chorus")
 Path("output").mkdir(parents=True, exist_ok=True)
 doc.save("output/project.rpp", overwrite=True)
 ```
-- Blank project text: `parse(read_text("examples/minimal.rpp"))` (or `TOOL rac resources --output /tmp/seed`). Track views expose `.name`, `.volume` (linear `10**(db/20)`), `.pan` (`-1..1`), `.muted`, `.items` (`.position`, `.length`, `.takes`, `.set_raw("MUTE", 0, "1")`).
+- Blank RPP: `parse(read_text("examples/minimal.rpp"))`. Views: `Track` (`.name`, `.volume` linear `10**(db/20)`, `.pan` `-1..1`, `.muted`, `.items`), `Item` (`.position`, `.length`, `.takes`, `.set_raw("MUTE",0,"1")`). Raw AST (`doc.root`, `doc.tracks()[i]`): `Element` has `.tag`, `.attrs`, `.children`, `.find_line(k)`, `.find_lines(k)`, `.find_chunk(t)`, `.find_chunks(t)`; `Line` has `.key`, `.values` (`list[str]`), `.raw`.
 - Whitelisted `--ops` (`OP_REGISTRY`): `track.create(idx,name)`, `track.set_volume_db(idx,db)`, `track.set_pan(idx,pan)`, `track.set_mute(idx,bool)`, `track.set_name(idx,name)`, `track.set_color(idx,r,g,b)`, `item.insert_media(ti,abs_path,pos)`, `item.set_position(ti,ii,pos)`, `item.set_length(ti,ii,len)`, `item.set_fade(ti,ii,in,out)`, `item.set_mute(ti,ii,bool)`, `item.split_at(ti,ii,sec)`, `midi.create_item(ti,t0,t1)`, `midi.insert_note(ti,ii,pitch,vel,t0,t1)`, `fx.add_by_name(ti,name)`, `fx.set_param_normalized(ti,fi,pi,norm)`, `fx.set_enabled(ti,fi,bool)`, `env.set_points_db(ti,env_name,[[t,db,shape],...])`, `marker.add(id,pos,name)`, `marker.add_region(id,t0,t1,name)`, `routing.create_send(src_ti,dst_ti)`, `project.set_tempo(bpm)`, `project.set_notes(str)`, `render.set_config(dict)`.
 
 ## 3. Canonical ReaScript Lua Signatures & Anti-Hallucination Rules

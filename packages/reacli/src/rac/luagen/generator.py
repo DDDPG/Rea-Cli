@@ -175,7 +175,7 @@ def generate(intent: dict, out_path: str | Path | None = None) -> Path:
     created_temp = out_path is None
     if created_temp:
         with tempfile.NamedTemporaryFile(prefix="reacli_", suffix=".lua", delete=False) as s: target = Path(s.name)
-    else: target = Path(out_path).expanduser()
+    else: target = Path(out_path).expanduser(); target.parent.mkdir(parents=True, exist_ok=True)
     try: target.write_text(script, encoding="utf-8"); validate(target, allow_defer=False)
     except Exception:
         if created_temp: target.unlink(missing_ok=True)

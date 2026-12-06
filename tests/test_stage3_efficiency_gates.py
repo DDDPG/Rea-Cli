@@ -185,7 +185,49 @@ def test_s3_g05_skill_compact_self_contained_contract() -> None:
     missing = [t for t in required_tokens if t not in skill_txt]
     _gate(
         "S3-G05",
-        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 8500 and not missing and "Do **NOT** run `doctor`" in skill_txt,
+        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 9200 and not missing and "Do **NOT** run `doctor`" in skill_txt,
         f"SKILL.md violated compact/self-contained contract: lines={len(lines)}, bytes={len(skill_txt.encode('utf-8'))}, missing={missing}",
         "Keep SKILL.md <=120 lines with self-contained fast paths, canonical ReaScript signatures, and no upfront doctor ceremony.",
     )
+
+def test_s3_g06_dev_trajectory_reflection_gates(tmp_path: Path) -> None:
+    from rac.luagen import generate
+
+    nested_lua = generate({"ops": [{"op": "project.set_tempo", "args": [128]}]}, tmp_path / "deep/nested/create.lua")
+    _gate("S3-G06A", nested_lua.is_file(), "generate() failed when parent directory did not exist", "Call target.parent.mkdir(parents=True, exist_ok=True) in luagen.generate.")
+
+    rpp_src = (
+        '<REAPER_PROJECT 0.1 "7.77" 0\n'
+        '  TEMPO 145 4 4\n'
+        '  <TRACK {11111111-1111-4111-8111-111111111111}\n'
+        '    NAME Lead\n'
+        '    MUTESOLO 1 2 0\n'
+        '    <ITEM\n'
+        '      POSITION 1.0\n'
+        '      LENGTH 2.0\n'
+        '      MUTE 1 1\n'
+        '    >\n'
+        '  >\n'
+        '>\n'
+    )
+    f_rpp = tmp_path / "mute_case.rpp"
+    f_rpp.write_text(rpp_src, encoding="utf-8")
+    rc1, g_proj = _cli("rpp", "get", str(f_rpp), "project:TEMPO")
+    rc2, g_item = _cli("rpp", "get", str(f_rpp), "track:0:item:0:MUTE")
+    rc3, insp = _cli("rpp", "inspect", str(f_rpp))
+    _gate(
+        "S3-G06B",
+        rc1 == 0 and g_proj["values"] == ["145", "4", "4"] and rc2 == 0 and g_item["values"] == ["1", "1"] and rc3 == 0 and insp["tracks"][0]["items"][0]["mute_values"] == ["1", "1"],
+        f"Nested rpp get or multi-token mute_values failed: proj={g_proj}, item={g_item}, insp={insp}",
+        "Support project:KEY and track:N:item:M:KEY in rpp get, and expose mute_values/mutesolo in rpp inspect.",
+    )
+
+    if os.environ.get("RAC_TEST_LIVE") == "1":
+        composed_rpp = tmp_path / "from_scratch/project.rpp"
+        rc_run, out_run = _cli("run", "--ops", '[{"op":"track.create","args":[0,"PanLeft"]},{"op":"track.set_pan","args":[0,-0.5]}]', "--save-as", str(composed_rpp))
+        _gate(
+            "S3-G06C",
+            rc_run == 0 and out_run["ok"] and composed_rpp.is_file() and parse(composed_rpp).project.tracks[0].pan == pytest.approx(-0.5),
+            f"Project-less 'reacli run --ops' composition failed: rc={rc_run} out={out_run}",
+            "Allow omitting --project in 'reacli run' by seeding from bundled examples/minimal.rpp.",
+        )

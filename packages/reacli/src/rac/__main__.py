@@ -39,8 +39,8 @@ def cmd_rpp_inspect(args):
     mfx = [{"tag": fx.plugin.tag if fx.plugin else "", "name": fx.plugin.attrs[0] if fx.plugin and fx.plugin.attrs else "", "bypass": fx.bypass_state, "wet": fx.wet} for fx in (proj.master.fx_chain.fxs if proj.master.fx_chain else [])]
     tracks = []
     for i, tr in enumerate(proj.tracks):
-        isb = tr.node.find_line("ISBUS"); fdepth = int(isb.values[1]) if isb and len(isb.values) >= 2 and isb.values[0] != "0" else 0
-        tracks.append({"index": i, "guid": tr.guid, "name": tr.name, "volume": tr.volume, "volume_db": round(20 * math.log10(tr.volume), 3) if tr.volume > 0 else -150.0, "pan": tr.pan, "muted": tr.muted, "solo": int(tr.raw("MUTESOLO", 1, "0")), "folder_depth": fdepth, "receives": [{"src_track": int(ln.values[0]), "vol": float(ln.values[1]), "pan": float(ln.values[2]), "muted": ln.values[3] != "0"} for ln in tr.receives if len(ln.values) >= 4], "fx": [{"index": fi, "tag": fx.plugin.tag if fx.plugin else "", "name": fx.plugin.attrs[0] if fx.plugin and fx.plugin.attrs else "", "bypass": fx.bypass_state, "wet": fx.wet} for fi, fx in enumerate(tr.fx_chain.fxs)] if tr.fx_chain else [], "envelopes": [{"tag": ch.tag, "points": len(ch.find_lines("PT"))} for ch in tr.node.children if hasattr(ch, "tag") and ch.tag.endswith("ENV")], "items": [{"index": ii, "guid": it.guid, "pos": it.position, "len": it.length, "muted": it.raw("MUTE", 0, "0") != "0", "fade_in": float(it.raw("FADEIN", 1, "0")), "fade_out": float(it.raw("FADEOUT", 1, "0")), "takes": [{"name": tk.name, "selected": tk.selected, "source_type": tk.source.type if tk.source else None, "file": tk.source.file_path if tk.source else None, "midi_notes": _midi_note_count(tk.source)} for tk in it.takes]} for ii, it in enumerate(tr.items)]})
+        isb, ms = tr.node.find_line("ISBUS"), tr.node.find_line("MUTESOLO"); fdepth = int(isb.values[1]) if isb and len(isb.values) >= 2 and isb.values[0] != "0" else 0
+        tracks.append({"index": i, "guid": tr.guid, "name": tr.name, "volume": tr.volume, "volume_db": round(20 * math.log10(tr.volume), 3) if tr.volume > 0 else -150.0, "pan": tr.pan, "muted": tr.muted, "solo": int(tr.raw("MUTESOLO", 1, "0")), "mutesolo": ms.values if ms else None, "folder_depth": fdepth, "receives": [{"src_track": int(ln.values[0]), "vol": float(ln.values[1]), "pan": float(ln.values[2]), "muted": ln.values[3] != "0"} for ln in tr.receives if len(ln.values) >= 4], "fx": [{"index": fi, "tag": fx.plugin.tag if fx.plugin else "", "name": fx.plugin.attrs[0] if fx.plugin and fx.plugin.attrs else "", "bypass": fx.bypass_state, "wet": fx.wet} for fi, fx in enumerate(tr.fx_chain.fxs)] if tr.fx_chain else [], "envelopes": [{"tag": ch.tag, "points": len(ch.find_lines("PT"))} for ch in tr.node.children if hasattr(ch, "tag") and ch.tag.endswith("ENV")], "items": [{"index": ii, "guid": it.guid, "pos": it.position, "len": it.length, "muted": it.raw("MUTE", 0, "0") != "0", "mute_values": (im.values if (im := it.node.find_line("MUTE")) else None), "fade_in": float(it.raw("FADEIN", 1, "0")), "fade_out": float(it.raw("FADEOUT", 1, "0")), "takes": [{"name": tk.name, "selected": tk.selected, "source_type": tk.source.type if tk.source else None, "file": tk.source.file_path if tk.source else None, "midi_notes": _midi_note_count(tk.source)} for tk in it.takes]} for ii, it in enumerate(tr.items)]})
     sr_ln, tp_ln = doc.root.find_line("SAMPLERATE"), doc.root.find_line("TEMPO")
     return _json_out({"ok": True, "samplerate": int(sr_ln.values[0]) if sr_ln and sr_ln.values else None, "tempo": [float(tp_ln.values[0]), int(tp_ln.values[1]), int(tp_ln.values[2])] if tp_ln and len(tp_ln.values) >= 3 else None, "render": render_cfg, "markers": markers, "master_fx": mfx, "track_count": len(tracks), "tracks": tracks})
 
@@ -53,11 +53,16 @@ def cmd_rpp_get(args):
     doc, q = parse(_req_rpp(args[0])), args[1]
     if q == "tracks": return _json_out({"ok": True, "tracks": [{"index": i, "name": (n.values[0] if (n := tr.find_line("NAME")) and n.values else ""), "volume": (v.values[0] if (v := tr.find_line("VOLPAN")) and v.values else None), "items": len(tr.find_chunks("ITEM"))} for i, tr in enumerate(doc.tracks())]})
     if q == "markers": return _json_out({"ok": True, "markers": [{"index": m.values[0] if m.values else "", "pos": m.values[1] if len(m.values) > 1 else "", "name": m.values[2] if len(m.values) > 2 else ""} for m in doc.markers()]})
+    if q.startswith(("project:", "/")): return _json_out({"ok": True, "values": line.values if (line := doc.root.find_line(q.split(":", 1)[1] if ":" in q else q[1:])) else None})
     if q.startswith("track:"):
+        tracks = doc.tracks()
+        if m := re.fullmatch(r"track:(-?\d+):item:(-?\d+):(.+)", q):
+            if not (0 <= (ti := int(m.group(1))) < len(tracks)): raise IndexError(f"track index out of range: {ti}")
+            if not (0 <= (ii := int(m.group(2))) < len(items := tracks[ti].find_chunks("ITEM"))): raise IndexError(f"item index out of range: {ii}")
+            return _json_out({"ok": True, "values": line.values if (line := items[ii].find_line(m.group(3))) else None})
         parts = q.split(":", 2)
-        if len(parts) != 3 or not parts[2]: return _json_out({"ok": False, "error": f"invalid track query {q!r}; expected track:N:KEY"}, 4)
-        idx, tracks = int(parts[1]), doc.tracks()
-        if idx < 0 or idx >= len(tracks): raise IndexError(f"track index out of range: {idx} (count={len(tracks)})")
+        if len(parts) != 3 or not parts[2]: return _json_out({"ok": False, "error": f"invalid track query {q!r}; expected track:N:KEY or track:N:item:M:KEY"}, 4)
+        if not (0 <= (idx := int(parts[1])) < len(tracks)): raise IndexError(f"track index out of range: {idx} (count={len(tracks)})")
         return _json_out({"ok": True, "values": line.values if (line := tracks[idx].find_line(parts[2])) else None})
     return _json_out({"ok": False, "error": f"unknown query {q!r}"}, 4)
 
@@ -101,11 +106,12 @@ def cmd_exec(args):
 def cmd_run(args):
     from rac.luagen import BODY_PAT, generate, validate; from rac.resources import read_text; from rac.runner import run
     p = argparse.ArgumentParser(prog="reacli run")
-    for fl, kw in (("--project", {"required": True}), ("--code", {}), ("--body", {}), ("--ops", {}), ("--script", {}), ("--save-as", {}), ("--render", {}), ("--srate", {"type": int, "default": 48000}), ("--channels", {"type": int, "default": 2}), ("--timeout", {"type": float, "default": 60}), ("--reaper-bin", {}), ("--resource", {}), ("--run-root", {})): p.add_argument(fl, **kw)
+    for fl, kw in (("--project", {}), ("--code", {}), ("--body", {}), ("--ops", {}), ("--script", {}), ("--save-as", {}), ("--render", {}), ("--srate", {"type": int, "default": 48000}), ("--channels", {"type": int, "default": 2}), ("--timeout", {"type": float, "default": 60}), ("--reaper-bin", {}), ("--resource", {}), ("--run-root", {})): p.add_argument(fl, **kw)
     a = p.parse_args(args)
     if sum(x is not None for x in (a.code, a.body, a.ops, a.script)) != 1: raise ValueError("Supply exactly one of --code, --body, --ops, or --script")
     with tempfile.TemporaryDirectory(prefix="reacli_run_") as tmp:
         tdir = Path(tmp); rroot = Path(a.run_root).expanduser().resolve() if a.run_root else (tdir / "runs")
+        proj_in = a.project if (a.project and a.project != "minimal") else str((p_min := tdir / "minimal.rpp", p_min.write_text(read_text("examples/minimal.rpp"), encoding="utf-8"))[0])
         if a.script: scr = Path(a.script).expanduser().resolve(); validate(scr, allow_defer=False)
         elif a.ops: scr = generate({"ops": json.loads(a.ops)}, tdir / "gen.lua")
         else:
@@ -116,7 +122,7 @@ def cmd_run(args):
             scr = tdir / "composed.lua"; scr.write_text(txt, encoding="utf-8"); validate(scr, allow_defer=False)
         target_rpp = Path(a.save_as).expanduser().resolve() if a.save_as else ((tdir / "staged.rpp") if a.render else None)
         if target_rpp: target_rpp.parent.mkdir(parents=True, exist_ok=True)
-        pr = run(a.project, scr, timeout=a.timeout, save_as=target_rpp, reaper_bin=a.reaper_bin, resource=a.resource, run_root=rroot, state_dir=tdir / "state")
+        pr = run(proj_in, scr, timeout=a.timeout, save_as=target_rpp, reaper_bin=a.reaper_bin, resource=a.resource, run_root=rroot, state_dir=tdir / "state")
         out = {"ok": pr.ok, "reason_code": pr.reason_code, "result": pr.result, "save": pr.save if a.save_as else None, "error": pr.error, "log": pr.log, "summary": {"tempo": pr.state.get("tempo"), "tracks": pr.state.get("track_count"), "markers": pr.state.get("marker_count"), "regions": pr.state.get("region_count")}}
         if pr.ok and a.render:
             from rac.media import render as media_render
@@ -168,17 +174,16 @@ def cmd_knowledge(args):
 
 def cmd_doctor(args):
     import reaper_parser; from rac.environment import doctor
-    p = argparse.ArgumentParser(prog="reacli doctor"); p.add_argument("--profile", choices=["offline", "lua", "runner", "full"], default="full")
+    p = argparse.ArgumentParser(prog="reacli doctor"); p.add_argument("--profile", choices=["offline", "lua", "runner", "full"], default="full"); p.add_argument("--timeout", type=float, default=60)
     for fl in ("--json", "--smoke", "--render"): p.add_argument(fl, action="store_true")
     for fl in ("--reaper-bin", "--resource", "--work-dir"): p.add_argument(fl)
-    p.add_argument("--timeout", type=float, default=60); a = p.parse_args(args)
+    a = p.parse_args(args)
     if (a.smoke or a.render) and a.profile in {"offline", "lua"}: p.error("--smoke/--render requires --profile runner or full")
     report = doctor(profile=a.profile, reaper_bin=a.reaper_bin, resource=a.resource); report["ecosystem"] = {"parser_version": reaper_parser.__version__, **reaper_parser.schema.load()["meta"]}
     if a.smoke or a.render:
-        if report["ok"]:
-            from rac.smoke import smoke_check
-            ck = smoke_check(reaper_bin=a.reaper_bin, seed_resource=a.resource, render=a.render, timeout=a.timeout, work_dir=a.work_dir); report["checks"].append(ck); report["ok"] = ck["status"] == "ok"
-        else: report["checks"].append({"name": "smoke", "status": "skipped", "detail": "Fix prerequisite errors first", "hint": ""})
+        from rac.smoke import smoke_check
+        ck = smoke_check(reaper_bin=a.reaper_bin, seed_resource=a.resource, render=a.render, timeout=a.timeout, work_dir=a.work_dir) if report["ok"] else {"name": "smoke", "status": "skipped", "detail": "Fix prerequisite errors first", "hint": ""}
+        report["checks"].append(ck); report["ok"] = report["ok"] and ck["status"] == "ok"
     if a.json: return _json_out(report, 0 if report["ok"] else 4)
     for c in report["checks"]:
         print(f"[{c['status'].upper()}] {c['name']}: {c['detail']}")
