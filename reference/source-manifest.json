@@ -220,7 +220,7 @@
       "comparison": "identical at import",
       "sha256": "618a7c8206e59ecf9a6723aaab60e4adfb3b6af5d2e2b9396f49de67081a4c4c",
       "canonical_at_import": "src/rac/data/lua/stdlib/marker.lua",
-      "current_sha256": "aaebe0dfdaf7158527fb02db3c13ce9fa2dcac17f444d377ba6e59427d302f2f"
+      "current_sha256": "10b24bfaeb780013e02141fc4d87c6a135afbe007b0c0f69d466c0e70bcd9dcd"
     },
     {
       "source": "lua/stdlib/midi.lua",
@@ -486,12 +486,12 @@
     {
       "destination": "integrations/agents/reaper-agent-cli/SKILL.md",
       "description": "Current standalone agent bundle documentation",
-      "destination_sha256": "2b2f157b947e5c3fce0091e208697c879589b29f66420d2366ea0bd52f047154"
+      "destination_sha256": "7c55b1ba4149c49af005e059474730158ae8fca7fd90cb0326b1d826f3023d4d"
     },
     {
       "destination": "integrations/agents/reaper-agent-cli/reference/quickstart.md",
       "description": "Current standalone agent bundle documentation",
-      "destination_sha256": "8bb6fe096810f203594ad5d520e1bdceb5fe0bab84c2c1fc41cbed25fa758477"
+      "destination_sha256": "0751a3e5563d440483a687683099914edbb836ac72637a46629d62dc53a3921e"
     }
   ],
   "organization": {

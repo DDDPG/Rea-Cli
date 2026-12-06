@@ -22,8 +22,7 @@ end
 
 function std_marker.add(index, pos, name, log)
   if not _int(index) or index < 0 then return _bad("invalid_marker_index") end
-  if not _fin(pos) or pos < 0 then return _bad("invalid_marker_pos") end
-  return _upsert(false, index, pos, 0, name, log, "marker.add", "marker")
+  return (_fin(pos) and pos >= 0) and _upsert(false, index, pos, 0, name, log, "marker.add", "marker") or _bad("invalid_marker_pos")
 end
 
 function std_marker.add_batch(markers, log)
@@ -48,15 +47,11 @@ end
 
 function std_marker.get_all(log)
   local out, nv = {}, rawget(_G, "RAC_JSON_NULL"); local _, nmk, nrgn = reaper.CountProjectMarkers(0)
-  for i = 0, nmk + nrgn - 1 do
-    local _, isrgn, pos, rgnend, name, midx = reaper.EnumProjectMarkers(i)
-    out[#out + 1] = { index = midx, pos = pos, name = name, is_region = isrgn, region_end = isrgn and rgnend or (nv ~= nil and nv or false) }
-  end
+  for i = 0, nmk + nrgn - 1 do local _, isrgn, pos, rgnend, name, midx = reaper.EnumProjectMarkers(i); out[#out + 1] = { index = midx, pos = pos, name = name, is_region = isrgn, region_end = isrgn and rgnend or (nv ~= nil and nv or false) } end
   return { ok = true, value = out }
 end
 
 function std_marker.add_region(index, s0, s1, name, log)
   if not _int(index) or index < 0 then return _bad("invalid_marker_index") end
-  if not _fin(s0) or not _fin(s1) or s0 < 0 or s1 <= s0 then return _bad("invalid_region_bounds") end
-  return _upsert(true, index, s0, s1, name, log, "marker.add_region", "region")
+  return (_fin(s0) and _fin(s1) and s0 >= 0 and s1 > s0) and _upsert(true, index, s0, s1, name, log, "marker.add_region", "region") or _bad("invalid_region_bounds")
 end

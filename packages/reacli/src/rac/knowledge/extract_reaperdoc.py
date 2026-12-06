@@ -34,8 +34,7 @@ class TSLiteralParser:
                     if not re.fullmatch(r"[0-9a-fA-F]{2}", hx := self.s[self.i + 2 : self.i + 4]): self.error(f"invalid hex escape \\x{hx}")
                     buf.append(chr(int(hx, 16))); self.i += 4
                 elif nxt == "u" and self.i + 2 < self.n and self.s[self.i + 2] == "{":
-                    if (cl := self.s.find("}", self.i + 3)) == -1: self.error("unterminated unicode escape")
-                    if not re.fullmatch(r"[0-9a-fA-F]{1,6}", hx := self.s[self.i + 3 : cl]) or int(hx, 16) > 0x10FFFF: self.error(f"invalid unicode escape \\u{{{hx}}}")
+                    if (cl := self.s.find("}", self.i + 3)) == -1 or not re.fullmatch(r"[0-9a-fA-F]{1,6}", hx := self.s[self.i + 3 : cl]) or int(hx, 16) > 0x10FFFF: self.error("invalid unicode escape")
                     buf.append(chr(int(hx, 16))); self.i = cl + 1
                 elif nxt == "u":
                     if not re.fullmatch(r"[0-9a-fA-F]{4}", hx := self.s[self.i + 2 : self.i + 6]): self.error(f"invalid unicode escape \\u{hx}")
@@ -45,8 +44,7 @@ class TSLiteralParser:
             else: buf.append(c); self.i += 1
         self.error("unterminated string")
     def parse_number(self):
-        rest = self.s[self.i :]
-        if mh := re.match(r"-?0[xX][0-9a-fA-F]+", rest): self.i += mh.end(); return int(mh.group(0), 16)
+        if mh := re.match(r"-?0[xX][0-9a-fA-F]+", rest := self.s[self.i :]): self.i += mh.end(); return int(mh.group(0), 16)
         if not (m := re.match(r"-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?", rest)) or m.group(0) in ("-", ".", "-."): self.error("bad number")
         self.i += m.end(); txt = m.group(0); return float(txt) if ("." in txt or "e" in txt.lower()) else int(txt)
     def parse_ident(self) -> str:
@@ -69,11 +67,7 @@ class TSLiteralParser:
                 if self.peek() == cls: self.i += 1; return
             first = False; step()
     def parse_object(self) -> dict:
-        obj = {}
-        def step():
-            pk = self.peek(); k = self.parse_string() if pk in "'\"`" else str(self.parse_number()) if (pk.isdigit() or pk == "-") else self.parse_ident()
-            self.expect(":"); obj[k] = self.parse_value()
-        self._seq("{", "}", step); return obj
+        obj = {}; self._seq("{", "}", lambda: obj.__setitem__(self.parse_string() if (pk := self.peek()) in "'\"`" else str(self.parse_number()) if (pk.isdigit() or pk == "-") else self.parse_ident(), (self.expect(":"), self.parse_value())[1])); return obj
     def parse_array(self) -> list:
         arr = []; self._seq("[", "]", lambda: arr.append(self.parse_value())); return arr
 

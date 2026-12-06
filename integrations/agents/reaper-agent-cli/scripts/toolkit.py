@@ -6,21 +6,21 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 BODY_BOUNDARY = re.compile(r"local function body\(\).*?\r?\nend(?=\r?\n(?:\r?\nlocal ok, err = pcall\(body\)|local ok, err = pcall\(body\)|-- ={10,}))", re.S)
 
-def compose(body_path, output):
+def compose(body_path, output, *, overwrite: bool = False):
     from rac.luagen import validate; from rac.resources import read_text
     src, out = Path(body_path).expanduser(), Path(output).expanduser(); body = src.read_text(encoding="utf-8")
     if not re.search(r"local\s+function\s+body\s*\(", body): raise ValueError("Supply a local function body() ... end; see assets/inspect.body.lua")
     script, count = BODY_BOUNDARY.subn(lambda _: body.rstrip(), read_text("lua/entry.lua"))
     if count != 1: raise ValueError("Runtime entry boundary changed; review composition contract")
     with tempfile.TemporaryDirectory(prefix="rac-compose-") as temp:
-        staged = Path(temp) / "script.lua"; staged.write_text(script, encoding="utf-8"); validate(staged)
+        staged = Path(temp) / "script.lua"; staged.write_text(script, encoding="utf-8"); validate(staged, allow_defer=False)
         out.parent.mkdir(parents=True, exist_ok=True)
-        with out.open("x", encoding="utf-8") as s: s.write(script)
+        with out.open("w" if overwrite else "x", encoding="utf-8") as s: s.write(script)
     return str(out.resolve())
 
 def main():
     args = sys.argv[1:]
-    if not args or args[0] in ("-h", "--help"): print("toolkit.py doctor [rac doctor options] | rac ARGS | python ARGS | compose BODY OUTPUT | templates NEW_DIR"); return 0
+    if not args or args[0] in ("-h", "--help"): print("toolkit.py run ARGS | check SCRIPT.lua [--headless] | rac ARGS | python ARGS | compose [--force] BODY OUTPUT | doctor [ARGS] | templates NEW_DIR"); return 0
     if (cfg_file := SKILL / "runtime.json").exists():
         cfg = json.loads(cfg_file.read_text(encoding="utf-8")); os.environ.setdefault("RAC_REAPER_RESOURCE", str((SKILL / cfg["resource"]).resolve()))
         if "--bound" not in args: return subprocess.call([str((SKILL / cfg["python"]).absolute()), str(Path(__file__).resolve()), "--bound", *args])
@@ -29,8 +29,11 @@ def main():
     if not args: raise ValueError("Unknown command or invalid arguments; use --help")
     cmd, *rest = args
     if cmd == "python": return subprocess.call([sys.executable, *rest])
-    if cmd in ("rac", "doctor"): return subprocess.call([sys.executable, "-m", "rac", *(["doctor"] if cmd == "doctor" else []), *rest])
-    if cmd == "compose" and len(rest) == 2: print(json.dumps({"ok": True, "script": compose(*rest)})); return 0
+    if cmd in ("rac", "doctor", "check", "run"): return subprocess.call([sys.executable, "-m", "rac", *([cmd] if cmd != "rac" else []), *rest])
+    if cmd == "compose":
+        force = "--force" in rest; pos = [x for x in rest if x != "--force"]
+        if len(pos) != 2: raise ValueError("usage: toolkit.py compose [--force] BODY OUTPUT")
+        print(json.dumps({"ok": True, "script": compose(pos[0], pos[1], overwrite=force)})); return 0
     if cmd == "templates" and len(rest) == 1:
         from rac.resources import export_resources
         if (target := Path(rest[0]).expanduser()).exists() or target.is_symlink(): raise FileExistsError(target)

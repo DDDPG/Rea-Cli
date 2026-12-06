@@ -1,0 +1,191 @@
+from __future__ import annotations
+import importlib.util, io, json, os, subprocess, sys
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+import pytest
+from rac.__main__ import main as cli_main
+from rac.luagen import check_api, suggest_api, validate
+from rac.resources import read_text
+from rac.rpp import parse, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+def _gate(gate_id: str, ok: bool, reason: str, hint: str) -> None:
+    if not ok:
+        pytest.fail(f"[{gate_id}] Gate failed: {reason} | Hint: {hint}")
+
+def _cli(*argv: str) -> tuple[int, dict | str]:
+    buf, err = io.StringIO(), io.StringIO()
+    with redirect_stdout(buf), redirect_stderr(err):
+        rc = cli_main(list(argv))
+    raw = buf.getvalue().strip()
+    try:
+        return rc, json.loads(raw)
+    except Exception:
+        return rc, raw
+
+def test_s3_g01_static_reascript_api_preflight_validator(tmp_path: Path) -> None:
+    bad_fn = check_api('local tr = reaper.GetTrack(0, 0)\nreaper.SetTrackVolume(tr, 0.5)\nreaper.AddMarker(0, 1.0, "A")\n')
+    _gate(
+        "S3-G01A",
+        len(bad_fn) == 2 and bad_fn[0]["code"] == "unknown_api" and any("SetMediaTrackInfo_Value" in s["lua_signature"] for s in bad_fn[0]["suggestions"]) and any("AddProjectMarker" in s["lua_signature"] for s in bad_fn[1]["suggestions"]),
+        f"Unknown ReaScript APIs or candidate suggestions missed: {bad_fn}",
+        "Ensure check_api flags unknown reaper.* calls and ranks official api_index.json signatures.",
+    )
+
+    bad_arity = check_api('reaper.InsertTrackAtIndex(0)\nlocal tr = reaper.GetTrack(0, 0)\nreaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "Lead")\n')
+    _gate(
+        "S3-G01B",
+        len(bad_arity) == 2 and all(x["code"] == "bad_arity" for x in bad_arity),
+        f"Wrong-arity ReaScript calls were not caught: {bad_arity}",
+        "Verify required vs optional parameter arity from lua_signature in check_api.",
+    )
+
+    clean_valid = check_api(
+        '-- reaper.TotallyFakeInComment()\n'
+        '--[[\n reaper.FakeInBlockComment()\n]]\n'
+        'local s = "reaper.FakeInString(1, 2, 3)"\n'
+        'local m = [[reaper.FakeInLongString()]]\n'
+        'local tr = reaper.GetTrack(0, 0)\n'
+        'local _, n1 = reaper.TrackFX_GetFXName(tr, 0)\n'
+        'local _, n2 = reaper.TrackFX_GetFXName(tr, 0, "")\n'
+        'reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "A, B, C", true)\n',
+        allow_defer=False,
+    )
+    _gate(
+        "S3-G01C",
+        clean_valid == [],
+        f"Valid Lua/ReaScript idioms or commented/quoted fake APIs triggered false positives: {clean_valid}",
+        "Strip Lua comments and string contents while preserving quote placeholders and string-return buffer compatibility.",
+    )
+
+    defer_headless = check_api("reaper.defer(function() end)\n", allow_defer=False)
+    defer_gui = check_api("reaper.defer(function() end)\n", allow_defer=True)
+    _gate(
+        "S3-G01D",
+        len(defer_headless) == 1 and defer_headless[0]["code"] == "defer_forbidden" and defer_gui == [],
+        f"Headless defer policy mismatch: headless={defer_headless}, gui={defer_gui}",
+        "Block reaper.defer/runloop when allow_defer=False while permitting standalone GUI checks when allow_defer=True.",
+    )
+
+    lua_file = tmp_path / "bad.lua"
+    lua_file.write_text("reaper.InsertTrackAtIndex(0)\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="API_PREFLIGHT"):
+        validate(lua_file)
+    rc_bad, payload_bad = _cli("check", str(lua_file), "--headless")
+    lua_ok = tmp_path / "ok.lua"
+    lua_ok.write_text("reaper.InsertTrackAtIndex(0, true)\n", encoding="utf-8")
+    rc_ok, payload_ok = _cli("check", str(lua_ok), "--headless")
+    _gate(
+        "S3-G01E",
+        rc_bad == 2 and isinstance(payload_bad, dict) and not payload_bad["ok"] and rc_ok == 0 and isinstance(payload_ok, dict) and payload_ok["ok"],
+        f"reacli check CLI contract failed: bad=({rc_bad},{payload_bad}) ok=({rc_ok},{payload_ok})",
+        "Expose static syntax + API preflight via 'reacli check <script.lua> [--headless]'.",
+    )
+
+def test_s3_g02_one_shot_rpp_inspect_and_batch_knowledge(tmp_path: Path) -> None:
+    doc = parse(read_text("examples/minimal.rpp"))
+    patch.set_value(doc, patch.ensure_line(doc, doc.root, "TEMPO", ["132", "4", "4"]), 0, "132", section="project")
+    patch.set_marker(doc, 1, 2.5, "Drop")
+    rpp_path = tmp_path / "inspect_me.rpp"
+    doc.save(rpp_path, overwrite=True)
+
+    rc, info = _cli("rpp", "inspect", str(rpp_path))
+    _gate(
+        "S3-G02",
+        rc == 0 and isinstance(info, dict) and info["ok"] and info["tempo"] == [132.0, 4, 4] and len(info["markers"]) == 1 and info["markers"][0]["name"] == "Drop",
+        f"reacli rpp inspect returned unexpected output: rc={rc} info={info}",
+        "Ensure 'reacli rpp inspect' emits tempo, markers, render config, and per-track summaries in one JSON payload.",
+    )
+
+    rc_batch, batch = _cli("knowledge", "api", "CountTracks", "InsertTrackAtIndex", "--compact")
+    rc_miss, miss = _cli("knowledge", "api", "SetTrackVolume")
+    rc_rpp, rpp_hit = _cli("knowledge", "rpp", "TEMPO")
+    rc_srch, srch = _cli("knowledge", "search", "envelope")
+    _gate(
+        "S3-G03",
+        rc_batch == 0
+        and isinstance(batch, dict)
+        and "CountTracks" in batch["entries"]
+        and "InsertTrackAtIndex" in batch["entries"]
+        and rc_miss == 2
+        and isinstance(miss, dict)
+        and len(miss.get("suggestions", [])) >= 1
+        and rc_rpp == 0
+        and isinstance(rpp_hit, dict)
+        and rpp_hit["ok"]
+        and rc_srch == 0
+        and isinstance(srch, dict)
+        and len(srch["api"]) >= 1,
+        f"Batch/fuzzy knowledge lookup failed: batch={batch}, miss={miss}, rpp={rpp_hit}, search={srch}",
+        "Support multi-API --compact lookup, suggestions on unknown APIs, cross-section RPP lookup, and knowledge search.",
+    )
+
+def test_s3_g04_toolkit_compose_and_live_one_step_run(tmp_path: Path) -> None:
+    tk_path = ROOT / "integrations/agents/reaper-agent-cli/scripts/toolkit.py"
+    spec = importlib.util.spec_from_file_location("tk_s3", tk_path)
+    tk = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tk)
+
+    defer_body = tmp_path / "defer.body.lua"
+    defer_body.write_text("local function body()\n  reaper.defer(function() end)\nend\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="defer"):
+        tk.compose(defer_body, tmp_path / "defer_out.lua")
+
+    good_body = tmp_path / "good.body.lua"
+    good_body.write_text("local function body()\n  RUN.result = { n = reaper.CountTracks(0) }\nend\n", encoding="utf-8")
+    out_lua = tmp_path / "composed.lua"
+    tk.compose(good_body, out_lua)
+    with pytest.raises(FileExistsError):
+        tk.compose(good_body, out_lua)
+    tk.compose(good_body, out_lua, overwrite=True)
+    _gate("S3-G04A", out_lua.is_file(), "toolkit.compose --force failed to overwrite", "Allow overwrite=True when --force is passed to toolkit.py compose.")
+
+    if os.environ.get("RAC_TEST_LIVE") == "1":
+        seed = tmp_path / "seed.rpp"
+        seed.write_text(read_text("examples/minimal.rpp"), encoding="utf-8")
+        saved = tmp_path / "out/edited.rpp"
+        wav = tmp_path / "out/rendered.wav"
+        code = (
+            'reaper.SetCurrentBPM(0, 125, true)\n'
+            'reaper.InsertTrackAtIndex(0, true)\n'
+            'local tr = reaper.GetTrack(0, 0)\n'
+            'reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", "Synth", true)\n'
+            'local fx = reaper.TrackFX_AddByName(tr, "VSTi: ReaSynth (Cockos)", false, -1)\n'
+            'assert(fx >= 0, "ReaSynth missing")\n'
+            'local it = reaper.CreateNewMIDIItemInProj(tr, 0, 0.5, false)\n'
+            'local tk = reaper.GetActiveTake(it)\n'
+            'reaper.MIDI_InsertNote(tk, false, false, reaper.MIDI_GetPPQPosFromProjTime(tk, 0), reaper.MIDI_GetPPQPosFromProjTime(tk, 0.4), 0, 69, 100, true)\n'
+            'reaper.MIDI_Sort(tk)\n'
+            'RUN.result = { tracks = reaper.CountTracks(0), bpm = reaper.Master_GetTempo() }'
+        )
+        rc, res = _cli("run", "--project", str(seed), "--code", code, "--save-as", str(saved), "--render", str(wav), "--srate", "22050", "--channels", "1")
+        _gate(
+            "S3-G04B",
+            rc == 0 and isinstance(res, dict) and res["ok"] and saved.is_file() and wav.is_file() and res["result"]["tracks"] == 1 and res["rendered"]["sample_rate"] == 22050,
+            f"One-step reacli run + save + render failed: rc={rc} res={res}",
+            "Ensure 'reacli run' composes inline code, validates APIs, saves project, and renders WAV in one invocation.",
+        )
+
+def test_s3_g05_skill_compact_self_contained_contract() -> None:
+    skill_txt = (ROOT / "integrations/agents/reaper-agent-cli/SKILL.md").read_text(encoding="utf-8")
+    lines = skill_txt.splitlines()
+    required_tokens = [
+        "rac rpp inspect",
+        "rac knowledge api",
+        "--compact",
+        "TOOL check",
+        "TOOL run",
+        "MIDI_GetPPQPosFromProjTime",
+        "ScaleToEnvelopeMode",
+        "SetMediaTrackInfo_Value",
+        "AddProjectMarker",
+        "reaper.defer",
+    ]
+    missing = [t for t in required_tokens if t not in skill_txt]
+    _gate(
+        "S3-G05",
+        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 8500 and not missing and "Do **NOT** run `doctor`" in skill_txt,
+        f"SKILL.md violated compact/self-contained contract: lines={len(lines)}, bytes={len(skill_txt.encode('utf-8'))}, missing={missing}",
+        "Keep SKILL.md <=120 lines with self-contained fast paths, canonical ReaScript signatures, and no upfront doctor ceremony.",
+    )

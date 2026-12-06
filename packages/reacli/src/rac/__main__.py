@@ -1,25 +1,13 @@
 #!/usr/bin/env python3
 from __future__ import annotations
-import argparse, json, sys, tempfile, wave
+import argparse, json, math, re, shutil, sys, tempfile, wave
 from pathlib import Path
 from rac.environment import EnvironmentError
 from rac.rpp import parse
 from rac.rpp.parser import RPPParseError
 from rac.runner.pool import PoolBlocked
 
-CLI_HELP = "\n".join([
-    "reacli — REAPER project, scripting and audio verification tools", "",
-    "Usage: reacli <command> [options]", "",
-    "  rpp validate|diff|get ...         Validate, diff or query RPP projects",
-    "  knowledge rpp KEY | api NAME      Look up RPP fields or ReaScript APIs",
-    "  resources --output DIR            Export Lua templates and a minimal project",
-    "  verify audio FILE --expect K=V    Check duration, level, frequency or loudness",
-    "  exec --project P --script S       Run a script; optionally --save-as OUTPUT",
-    "  pool exec --jobs JSON             Run independent jobs with isolated workers",
-    "  init [--resource DIR]             Initialize dedicated REAPER resources",
-    "  doctor [--json] [--smoke|--render] Check dependencies and optional live behavior",
-    "  --version                         Show the installed version", "",
-])
+CLI_HELP = "reacli — REAPER project, scripting and audio verification tools\n\nUsage: reacli <command> [options]\n  rpp validate|inspect|diff|get ... | knowledge rpp|api|search ... | check SCRIPT.lua [--headless]\n  run --project P [--code|--ops ..] | exec --project P --script S | pool exec --jobs JSON\n  verify audio FILE --expect K=V | resources --output DIR | init [--resource DIR] | doctor [--json]\n"
 
 def _json_out(obj, code=0): print(json.dumps(obj, ensure_ascii=False)); return code
 def _req_rpp(raw_path: str) -> Path:
@@ -33,6 +21,28 @@ def cmd_rpp_validate(args):
     try: doc = parse(f)
     except RPPParseError as e: return _json_out({"ok": False, "error": str(e)}, 2)
     return _json_out({"ok": True, "tracks": len(doc.tracks()), "markers": len(doc.markers())})
+
+def _midi_note_count(src) -> int | None:
+    if not hasattr(src, "events"): return None
+    n = 0
+    for ev in src.events:
+        try:
+            if len(ev.values) >= 4 and (int(ev.values[1], 16) & 0xF0) == 0x90 and int(ev.values[3], 16) > 0: n += 1
+        except ValueError: pass
+    return n
+
+def cmd_rpp_inspect(args):
+    doc = parse(_req_rpp(args[0])); proj = doc.project
+    rkeys = ("RENDER_FILE", "RENDER_PATTERN", "RENDER_SRATE", "RENDER_CHANNELS", "RENDER_BOUNDSFLAG", "RENDER_STARTPOS", "RENDER_ENDPOS", "RENDER_TAILFLAG", "RENDER_TAILMS")
+    render_cfg = {k: ln.values for k in rkeys if (ln := doc.root.find_line(k)) and ln.values}
+    markers = [{"id": m.values[0] if m.values else "", "pos": float(m.values[1]) if len(m.values) > 1 else 0.0, "name": m.values[2] if len(m.values) > 2 else "", "is_region": (len(m.values) > 3 and m.values[3] in {"1", "3", "5", "9"}), "values": m.values} for m in doc.markers()]
+    mfx = [{"tag": fx.plugin.tag if fx.plugin else "", "name": fx.plugin.attrs[0] if fx.plugin and fx.plugin.attrs else "", "bypass": fx.bypass_state, "wet": fx.wet} for fx in (proj.master.fx_chain.fxs if proj.master.fx_chain else [])]
+    tracks = []
+    for i, tr in enumerate(proj.tracks):
+        isb = tr.node.find_line("ISBUS"); fdepth = int(isb.values[1]) if isb and len(isb.values) >= 2 and isb.values[0] != "0" else 0
+        tracks.append({"index": i, "guid": tr.guid, "name": tr.name, "volume": tr.volume, "volume_db": round(20 * math.log10(tr.volume), 3) if tr.volume > 0 else -150.0, "pan": tr.pan, "muted": tr.muted, "solo": int(tr.raw("MUTESOLO", 1, "0")), "folder_depth": fdepth, "receives": [{"src_track": int(ln.values[0]), "vol": float(ln.values[1]), "pan": float(ln.values[2]), "muted": ln.values[3] != "0"} for ln in tr.receives if len(ln.values) >= 4], "fx": [{"index": fi, "tag": fx.plugin.tag if fx.plugin else "", "name": fx.plugin.attrs[0] if fx.plugin and fx.plugin.attrs else "", "bypass": fx.bypass_state, "wet": fx.wet} for fi, fx in enumerate(tr.fx_chain.fxs)] if tr.fx_chain else [], "envelopes": [{"tag": ch.tag, "points": len(ch.find_lines("PT"))} for ch in tr.node.children if hasattr(ch, "tag") and ch.tag.endswith("ENV")], "items": [{"index": ii, "guid": it.guid, "pos": it.position, "len": it.length, "muted": it.raw("MUTE", 0, "0") != "0", "fade_in": float(it.raw("FADEIN", 1, "0")), "fade_out": float(it.raw("FADEOUT", 1, "0")), "takes": [{"name": tk.name, "selected": tk.selected, "source_type": tk.source.type if tk.source else None, "file": tk.source.file_path if tk.source else None, "midi_notes": _midi_note_count(tk.source)} for tk in it.takes]} for ii, it in enumerate(tr.items)]})
+    sr_ln, tp_ln = doc.root.find_line("SAMPLERATE"), doc.root.find_line("TEMPO")
+    return _json_out({"ok": True, "samplerate": int(sr_ln.values[0]) if sr_ln and sr_ln.values else None, "tempo": [float(tp_ln.values[0]), int(tp_ln.values[1]), int(tp_ln.values[2])] if tp_ln and len(tp_ln.values) >= 3 else None, "render": render_cfg, "markers": markers, "master_fx": mfx, "track_count": len(tracks), "tracks": tracks})
 
 def cmd_rpp_diff(args):
     from rac.verify.semantics import semantic_diff
@@ -72,12 +82,48 @@ def cmd_verify_audio(args):
     except (AudioExpectError, wave.Error, EOFError) as ex: return _json_out({"ok": False, "error": str(ex)}, 2)
     return _json_out({"ok": True, "file": f, "rms": round(e.rms, 6), "duration": round(e.frames / e.sr, 3)})
 
+def cmd_check(args):
+    from rac.luagen import check_api, validate
+    p = argparse.ArgumentParser(prog="reacli check"); p.add_argument("script"); p.add_argument("--headless", action="store_true"); a = p.parse_args(args)
+    target = Path(a.script).expanduser().resolve()
+    try: validate(target, check_reaper_api=False)
+    except SyntaxError as exc: return _json_out({"ok": False, "error": str(exc), "issues": [{"code": "syntax_error", "message": str(exc)}]}, 2)
+    issues = check_api(target, allow_defer=not a.headless)
+    return _json_out({"ok": not issues, "file": str(target), "issues": issues}, 0 if not issues else 2)
+
 def cmd_exec(args):
     from rac.runner import run
     p = argparse.ArgumentParser(prog="reacli exec")
     for fl, kw in (("--project", {"required": True}), ("--script", {"required": True}), ("--save-as", {}), ("--timeout", {"type": float, "default": 60}), ("--reaper-bin", {}), ("--resource", {}), ("--run-root", {"default": "runs"})): p.add_argument(fl, **kw)
     a = p.parse_args(args); pr = run(a.project, a.script, timeout=a.timeout, save_as=a.save_as, reaper_bin=a.reaper_bin, resource=a.resource, run_root=a.run_root)
     return _json_out({k: v for k, v in pr.to_dict().items() if k != "state"}, 0 if pr.ok else (3 if pr.retriable else 2))
+
+def cmd_run(args):
+    from rac.luagen import BODY_PAT, generate, validate; from rac.resources import read_text; from rac.runner import run
+    p = argparse.ArgumentParser(prog="reacli run")
+    for fl, kw in (("--project", {"required": True}), ("--code", {}), ("--body", {}), ("--ops", {}), ("--script", {}), ("--save-as", {}), ("--render", {}), ("--srate", {"type": int, "default": 48000}), ("--channels", {"type": int, "default": 2}), ("--timeout", {"type": float, "default": 60}), ("--reaper-bin", {}), ("--resource", {}), ("--run-root", {})): p.add_argument(fl, **kw)
+    a = p.parse_args(args)
+    if sum(x is not None for x in (a.code, a.body, a.ops, a.script)) != 1: raise ValueError("Supply exactly one of --code, --body, --ops, or --script")
+    with tempfile.TemporaryDirectory(prefix="reacli_run_") as tmp:
+        tdir = Path(tmp); rroot = Path(a.run_root).expanduser().resolve() if a.run_root else (tdir / "runs")
+        if a.script: scr = Path(a.script).expanduser().resolve(); validate(scr, allow_defer=False)
+        elif a.ops: scr = generate({"ops": json.loads(a.ops)}, tdir / "gen.lua")
+        else:
+            raw = Path(a.body).expanduser().read_text(encoding="utf-8") if a.body else a.code
+            wrapped = raw if re.search(r"local\s+function\s+body\s*\(", raw) else f"local function body()\n{raw}\nend"
+            txt, cnt = BODY_PAT.subn(lambda _: wrapped.rstrip(), read_text("lua/entry.lua"))
+            if cnt != 1: raise RuntimeError("entry.lua body boundary missing")
+            scr = tdir / "composed.lua"; scr.write_text(txt, encoding="utf-8"); validate(scr, allow_defer=False)
+        target_rpp = Path(a.save_as).expanduser().resolve() if a.save_as else ((tdir / "staged.rpp") if a.render else None)
+        if target_rpp: target_rpp.parent.mkdir(parents=True, exist_ok=True)
+        pr = run(a.project, scr, timeout=a.timeout, save_as=target_rpp, reaper_bin=a.reaper_bin, resource=a.resource, run_root=rroot, state_dir=tdir / "state")
+        out = {"ok": pr.ok, "reason_code": pr.reason_code, "result": pr.result, "save": pr.save if a.save_as else None, "error": pr.error, "log": pr.log, "summary": {"tempo": pr.state.get("tempo"), "tracks": pr.state.get("track_count"), "markers": pr.state.get("marker_count"), "regions": pr.state.get("region_count")}}
+        if pr.ok and a.render:
+            from rac.media import render as media_render
+            wav_dst = Path(a.render).expanduser().resolve(); wav_dst.parent.mkdir(parents=True, exist_ok=True)
+            mr = media_render(target_rpp, work_dir=tdir / "render_work", sample_rate=a.srate, channels=a.channels, reaper_bin=a.reaper_bin, resource=a.resource, timeout=a.timeout)
+            shutil.copy2(mr.path, wav_dst); out["rendered"] = {"path": str(wav_dst), "sample_rate": mr.metadata["sample_rate"], "channels": mr.metadata["channels"], "frames": mr.metadata["frames"], "duration": round(mr.metadata["frames"] / mr.metadata["sample_rate"], 4)}
+        return _json_out(out, 0 if pr.ok else (3 if pr.retriable else 2))
 
 def cmd_pool_exec(args):
     from rac.runner.pool import MAX_JOBS, Pool
@@ -93,16 +139,31 @@ def cmd_pool_exec(args):
     return _json_out({"ok": not failed, "results": [{**{k: v for k, v in pr.to_dict().items() if k != "state"}, "retriable": pr.retriable} for pr in proofs]}, 0 if not failed else (3 if all(pr.retriable for pr in failed) else 2))
 
 def cmd_knowledge(args):
-    if not args: print("usage: rac knowledge rpp <KEY> | api <fn>", file=sys.stderr); return 4
-    domain, query = args[0], " ".join(args[1:])
+    from rac.luagen import suggest_api; from rac.resources import read_text; from rac.rpp import schema as rpp_schema
+    if not args: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>", file=sys.stderr); return 4
+    domain, rest = args[0], [x for x in args[1:] if x != "--compact"]; compact = "--compact" in args[1:]
+    if not rest: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>", file=sys.stderr); return 4
     if domain == "rpp":
-        from rac.rpp import schema as rpp_schema
-        meta = rpp_schema.key_meta(*(query.split(":", 1) if ":" in query else ("track", query)))
-        return _json_out({"ok": meta is not None, "entry": meta}, 0 if meta else 2)
+        query = " ".join(rest); all_keys = rpp_schema.load().get("keys", {})
+        meta = rpp_schema.key_meta(*query.split(":", 1)) if ":" in query else (rpp_schema.key_meta("track", query) or next((all_keys[k] for k in all_keys if k.split(":", 1)[1].upper() == query.upper()), None))
+        if meta: return _json_out({"ok": True, "entry": meta}, 0)
+        ql = query.lower(); hits = [{"key": k, "section": v.get("section"), "fields": [f.get("description", "")[:80] for f in v.get("fields", [])[:3]]} for k, v in all_keys.items() if ql in k.lower() or any(ql in (f.get("description") or "").lower() for f in v.get("fields", []))]
+        return _json_out({"ok": False, "entry": None, "matches": hits[:8]}, 2)
     if domain == "api":
-        from rac.resources import read_text
-        fn = json.loads(read_text("knowledge/api_index.json"))["functions"].get(query)
-        return _json_out({"ok": fn is not None, "entry": fn}, 0 if fn else 2)
+        funcs = json.loads(read_text("knowledge/api_index.json"))["functions"]; ci = {k.lower(): k for k in funcs}
+        if len(rest) == 1 and not compact:
+            q = rest[0].removeprefix("reaper."); fn = funcs.get(q) or funcs.get(ci.get(q.lower(), ""))
+            return _json_out({"ok": True, "entry": fn}, 0) if fn else _json_out({"ok": False, "entry": None, "suggestions": suggest_api(q)}, 2)
+        entries, sugg = {}, {}
+        for raw_q in rest:
+            q = raw_q.removeprefix("reaper."); fn = funcs.get(q) or funcs.get(ci.get(q.lower(), ""))
+            if fn: entries[ci.get(q.lower(), q)] = {"lua_signature": fn.get("lua_signature"), "description": (fn.get("description") or "")[:200]}
+            else: sugg[q] = suggest_api(q, 5)
+        return _json_out({"ok": not sugg, "entries": entries, "suggestions": sugg}, 0 if not sugg else 2)
+    if domain == "search":
+        q = " ".join(rest); ql = q.lower(); all_keys = rpp_schema.load().get("keys", {})
+        rpp_hits = [{"key": k, "fields": [f.get("description", "")[:80] for f in v.get("fields", [])[:2]]} for k, v in all_keys.items() if ql in k.lower() or any(ql in (f.get("description") or "").lower() for f in v.get("fields", []))][:6]
+        return _json_out({"ok": True, "api": suggest_api(q, 8), "rpp": rpp_hits}, 0)
     return _json_out({"ok": False, "error": f"unknown domain {domain}"}, 4)
 
 def cmd_doctor(args):
@@ -140,14 +201,14 @@ def main(argv=None):
     if argv[0] in ("--version", "-V"): from rac import __version__; print(f"reacli {__version__} (import rac)"); return 0
     cmd, args = argv[0], argv[1:]
     try:
-        if cmd in ("doctor", "init", "resources", "exec", "knowledge"): return {"doctor": cmd_doctor, "init": cmd_init, "resources": cmd_resources, "exec": cmd_exec, "knowledge": cmd_knowledge}[cmd](args)
+        if cmd in ("doctor", "init", "resources", "exec", "run", "check", "knowledge"): return {"doctor": cmd_doctor, "init": cmd_init, "resources": cmd_resources, "exec": cmd_exec, "run": cmd_run, "check": cmd_check, "knowledge": cmd_knowledge}[cmd](args)
         if cmd == "rpp":
-            if (args[0] if args else "", len(args)) in {("validate", 2), ("diff", 3), ("get", 3)}: return {"validate": cmd_rpp_validate, "diff": cmd_rpp_diff, "get": cmd_rpp_get}[args[0]](args[1:])
-            print("usage: rac rpp validate|diff|get ...", file=sys.stderr); return 4
+            if (args[0] if args else "", len(args)) in {("validate", 2), ("inspect", 2), ("diff", 3), ("get", 3)}: return {"validate": cmd_rpp_validate, "inspect": cmd_rpp_inspect, "diff": cmd_rpp_diff, "get": cmd_rpp_get}[args[0]](args[1:])
+            print("usage: rac rpp validate|inspect|diff|get ...", file=sys.stderr); return 4
         if cmd == "verify" and args and args[0] == "audio": return cmd_verify_audio(args[1:])
         if cmd == "pool" and args and args[0] == "exec": return cmd_pool_exec(args[1:])
         print(f"unknown command: {cmd}", file=sys.stderr); return 4
     except (EnvironmentError, OSError, PoolBlocked) as e: return _json_out({"ok": False, "error": f"{type(e).__name__}: {e}"}, 4)
-    except (RPPParseError, RecursionError, IndexError, KeyError, ValueError, TypeError) as e: return _json_out({"ok": False, "error": f"{type(e).__name__}: {e}"}, 2)
+    except (RPPParseError, RecursionError, IndexError, KeyError, ValueError, TypeError, SyntaxError) as e: return _json_out({"ok": False, "error": f"{type(e).__name__}: {e}"}, 2)
 
 if __name__ == "__main__": sys.exit(main())
