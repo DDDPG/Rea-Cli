@@ -120,12 +120,12 @@ def doctor(*, profile: str = "full", reaper_bin: str | None = None, resource: st
     except (OSError, ValueError, AssertionError) as exc:
         add("package_data", "error", f"Missing or invalid packaged assets: {exc}", "Reinstall reacli")
     try:
-        import audioop
+        from rac.verify.audio import _pcm_rms
 
-        audioop.rms(b"\x00\x00", 2)
+        _pcm_rms(b"\x00\x00")
         add("audio", "ok", "PCM checks available")
-    except ImportError as exc:
-        add("audio", "error", exc, "Python 3.13+ requires audioop-lts; reinstall reacli with dependencies")
+    except Exception as exc:
+        add("audio", "error", exc, "Reinstall reacli")
 
     if profile in {"lua", "full"}:
         try:

@@ -1,37 +1,89 @@
 #!/usr/bin/env bash
-# Minimal xvfb-run -a command... for RPM systems. Not a drop-in implementation
-# of every Debian xvfb-run option. Requires Xvfb -displayfd, xauth and od.
 set -euo pipefail
-[ "${1:-}" != '-a' ] || shift
-[ "${1:-}" != '--' ] || shift
-[ "$#" -gt 0 ] || { echo 'Usage: xvfb-run [-a] command [arguments...]' >&2; exit 2; }
+
+server_args=(-screen 0 1280x1024x24 -nolisten tcp)
+error_file=''
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -a|--auto-servernum) shift ;;
+    -s|--server-args)
+      [ "$#" -ge 2 ] || { echo 'xvfb-run: -s requires an argument' >&2; exit 2; }
+      read -r -a server_args <<< "$2"
+      shift 2
+      ;;
+    -n|--server-num)
+      [ "$#" -ge 2 ] || { echo 'xvfb-run: -n requires an argument' >&2; exit 2; }
+      shift 2
+      ;;
+    -e|--error-file)
+      [ "$#" -ge 2 ] || { echo 'xvfb-run: -e requires an argument' >&2; exit 2; }
+      error_file="$2"
+      shift 2
+      ;;
+    --) shift; break ;;
+    -*) echo "xvfb-run: unsupported option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
+
+[ "$#" -gt 0 ] || { echo 'Usage: xvfb-run [-a] [-s ARGS] [-e FILE] [--] command [arguments...]' >&2; exit 2; }
 for dependency in Xvfb xauth od; do
   command -v "$dependency" >/dev/null || { echo "Missing $dependency" >&2; exit 4; }
 done
+
 work="$(mktemp -d "${TMPDIR:-/tmp}/reacli-xvfb.XXXXXXXX")"
+log_target="${error_file:-$work/xvfb.log}"
 xvfb_pid=''
 child_pid=''
+
+terminate_tree() {
+  local pid="$1"
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -TERM -P "$pid" 2>/dev/null || true
+  fi
+  kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
 cleanup() {
-  if [ -n "$child_pid" ]; then kill "$child_pid" 2>/dev/null || true; wait "$child_pid" 2>/dev/null || true; fi
-  if [ -n "$xvfb_pid" ]; then kill "$xvfb_pid" 2>/dev/null || true; wait "$xvfb_pid" 2>/dev/null || true; fi
+  if [ -n "$child_pid" ]; then terminate_tree "$child_pid"; fi
+  if [ -n "$xvfb_pid" ]; then terminate_tree "$xvfb_pid"; fi
   rm -rf -- "$work"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
 touch "$work/auth"
 cookie="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 xauth -f "$work/auth" add :0 MIT-MAGIC-COOKIE-1 "$cookie"
-Xvfb -displayfd 3 -screen 0 1280x1024x24 -nolisten tcp -auth "$work/auth" \
-  3>"$work/display" >"$work/xvfb.log" 2>&1 &
+Xvfb -displayfd 3 "${server_args[@]}" -auth "$work/auth" \
+  3>"$work/display" >"$log_target" 2>&1 &
 xvfb_pid=$!
+
+display_number=''
 for ((attempt=0; attempt<100; attempt++)); do
-  [ ! -s "$work/display" ] || break
-  if ! kill -0 "$xvfb_pid" 2>/dev/null; then cat "$work/xvfb.log" >&2; exit 4; fi
+  if [ -s "$work/display" ]; then
+    raw_disp="$(cat "$work/display" 2>/dev/null || true)"
+    if [[ "$raw_disp" == *$'\n'* ]] || ! kill -0 "$xvfb_pid" 2>/dev/null; then
+      display_number="${raw_disp%%$'\n'*}"
+      break
+    fi
+  fi
+  if ! kill -0 "$xvfb_pid" 2>/dev/null; then
+    echo 'xvfb-run: Xvfb exited before reporting a display' >&2
+    cat "$log_target" >&2 || true
+    exit 4
+  fi
   sleep 0.05
 done
-display_number="$(cat "$work/display")"
-[[ "$display_number" =~ ^[0-9]+$ ]] || { cat "$work/xvfb.log" >&2; exit 4; }
+
+if [[ ! "$display_number" =~ ^[0-9]+$ ]]; then
+  echo 'xvfb-run: timed out waiting for valid Xvfb display number' >&2
+  cat "$log_target" >&2 || true
+  exit 4
+fi
+
 xauth -f "$work/auth" add ":$display_number" MIT-MAGIC-COOKIE-1 "$cookie"
 DISPLAY=":$display_number" XAUTHORITY="$work/auth" "$@" &
 child_pid=$!

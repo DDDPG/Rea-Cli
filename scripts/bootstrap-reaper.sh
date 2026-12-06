@@ -1,10 +1,23 @@
 #!/usr/bin/env bash
-# Standalone Linux preparation. REAPER is supplied by the user, not redistributed.
 set -euo pipefail
 
-REACLI_PREFIX="${REACLI_PREFIX:-$HOME/.local/opt/reacli}"
+abspath_of() {
+  local raw="$1"
+  if command -v python3 >/dev/null 2>&1; then
+    python3 -c 'import os, sys; print(os.path.abspath(os.path.expanduser(sys.argv[1])))' "$raw"
+  elif command -v realpath >/dev/null 2>&1; then
+    realpath -m "$raw"
+  else
+    case "$raw" in
+      /*) printf '%s\n' "$raw" ;;
+      *) printf '%s/%s\n' "$PWD" "$raw" ;;
+    esac
+  fi
+}
+
+REACLI_PREFIX="$(abspath_of "${REACLI_PREFIX:-$HOME/.local/opt/reacli}")"
 REACLI_PYTHON="${REACLI_PYTHON:-python3}"
-REACLI_RESOURCE="${RAC_REAPER_RESOURCE:-${XDG_CACHE_HOME:-$HOME/.cache}/reacli/reaper}"
+REACLI_RESOURCE="$(abspath_of "${RAC_REAPER_RESOURCE:-${XDG_CACHE_HOME:-$HOME/.cache}/reacli/reaper}")"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -18,6 +31,26 @@ Usage: bash scripts/bootstrap-reaper.sh deps|install|env|verify|all
 Variables: REAPER_SRC, REACLI_PREFIX, REACLI_PYTHON, RAC_REAPER_BIN,
            RAC_REAPER_RESOURCE. MP3/LAME is optional; install separately.
 HELP
+}
+
+ensure_luac_link() {
+  local elevate=("$@")
+  if command -v luac >/dev/null 2>&1; then
+    return 0
+  fi
+  local candidate=''
+  for cand in luac5.4 luac5.3; do
+    if command -v "$cand" >/dev/null 2>&1; then
+      candidate="$(command -v "$cand")"
+      break
+    fi
+  done
+  [ -n "$candidate" ] || die 'Lua compiler (luac/luac5.4/luac5.3) is still missing'
+  mkdir -p "$REACLI_PREFIX/bin"
+  ln -sf "$candidate" "$REACLI_PREFIX/bin/luac"
+  if [ -d /usr/local/bin ] && { [ "$(id -u)" = 0 ] || [ "${#elevate[@]}" -gt 0 ]; }; then
+    "${elevate[@]}" ln -sf "$candidate" /usr/local/bin/luac || true
+  fi
 }
 
 deps() {
@@ -40,6 +73,7 @@ deps() {
   else
     die 'Unsupported package manager; see docs/environment.md for manual dependencies'
   fi
+  ensure_luac_link "${elevate[@]}"
   if ! command -v xvfb-run >/dev/null; then
     command -v Xvfb >/dev/null || die 'Xvfb is still missing'
     command -v xauth >/dev/null || die 'xauth is still missing'
@@ -52,20 +86,23 @@ deps() {
 
 install_reaper() {
   [ -n "${REAPER_SRC:-}" ] || die 'Set REAPER_SRC to the extracted official Linux archive'
-  [ -f "$REAPER_SRC/install-reaper.sh" ] || die 'Official install-reaper.sh missing under REAPER_SRC'
-  [ -x "$REAPER_SRC/REAPER/reaper" ] || die 'REAPER/reaper missing or not executable'
+  local src_dir
+  src_dir="$(abspath_of "$REAPER_SRC")"
+  [ -f "$src_dir/install-reaper.sh" ] || die 'Official install-reaper.sh missing under REAPER_SRC'
+  [ -x "$src_dir/REAPER/reaper" ] || die 'REAPER/reaper missing or not executable'
   mkdir -p "$REACLI_PREFIX"
-  sh "$REAPER_SRC/install-reaper.sh" --install "$REACLI_PREFIX" --quiet
+  sh "$src_dir/install-reaper.sh" --install "$REACLI_PREFIX" --quiet
   [ -x "$REACLI_PREFIX/REAPER/reaper" ] || die 'REAPER installation did not produce an executable'
   printf 'Set RAC_REAPER_BIN=%s/REAPER/reaper\n' "$REACLI_PREFIX"
 }
 
 init_env() {
-  "$REACLI_PYTHON" -m rac init --resource "$REACLI_RESOURCE"
+  PATH="$REACLI_PREFIX/bin:$PATH" "$REACLI_PYTHON" -m rac init --resource "$REACLI_RESOURCE"
 }
 
 verify() {
   local binary="${RAC_REAPER_BIN:-$REACLI_PREFIX/REAPER/reaper}"
+  binary="$(abspath_of "$binary")"
   PATH="$REACLI_PREFIX/bin:$PATH" "$REACLI_PYTHON" -m rac doctor \
     --reaper-bin "$binary" --resource "$REACLI_RESOURCE" --render --json
 }

@@ -1,12 +1,14 @@
-"""Explicit source audio, isolated host rendering and import. Audio dependencies are optional."""
-
 from __future__ import annotations
+
 from dataclasses import dataclass
 import hashlib
 import json
 import math
+import os
 from pathlib import Path, PureWindowsPath
+import shutil
 import subprocess
+import time
 from typing import Any
 
 
@@ -35,27 +37,34 @@ class MediaResult:
     proof: Any = None
 
 
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _is_finite_num(v) -> bool:
+    return not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(float(v))
+
+
 def _audio():
     try:
         import numpy as np
         import soundfile as sf
     except ImportError as exc:
-        raise MediaError(
-            "missing_dependency", "Install reacli[audio] to use audio interfaces"
-        ) from exc
+        raise MediaError("missing_dependency", "Install reacli[audio] to use audio interfaces") from exc
     return np, sf
 
 
 def _hash(path):
     h = hashlib.sha256()
-    with Path(path).open("rb") as f:
+    with Path(path).expanduser().open("rb") as f:
         for data in iter(lambda: f.read(1024 * 1024), b""):
             h.update(data)
     return h.hexdigest()
 
 
 def _versions():
-    import rac, reaper_parser
+    import rac
+    import reaper_parser
     from reaper_parser import schema
 
     meta = schema.load()["meta"]
@@ -68,29 +77,32 @@ def _versions():
 
 
 def _resolve(value, project=None, path_map=None):
-    text = str(value).replace("\\", "/")
+    raw_val = str(value)
+    if not raw_val.strip():
+        raise MediaError("missing_media", "Empty media reference")
+    text = raw_val.replace("\\", "/")
     matches = []
     for old, new in (path_map or {}).items():
-        prefix = str(old).replace("\\", "/").rstrip("/")
+        raw_old = str(old)
+        if not raw_old:
+            raise MediaError("invalid_path_map", "Empty path_map prefix is not allowed")
+        prefix = raw_old.replace("\\", "/").rstrip("/")
+        if not prefix:
+            raise MediaError("invalid_path_map", f"Filesystem root path_map prefix is not allowed: {old!r}")
         if text == prefix or text.startswith(prefix + "/"):
-            matches.append(Path(new) / text[len(prefix) :].lstrip("/"))
+            matches.append(Path(new).expanduser() / text[len(prefix) :].lstrip("/"))
     if len(matches) > 1:
         raise MediaError("ambiguous_media", f"Multiple mappings match {value}")
     if matches:
         path = matches[0]
     else:
         path = Path(text).expanduser()
-        if PureWindowsPath(str(value)).is_absolute() and not path.is_absolute():
-            raise MediaError(
-                "missing_media",
-                f"Foreign absolute path requires an explicit mapping: {value}",
-            )
+        if PureWindowsPath(raw_val).is_absolute() and not path.is_absolute():
+            raise MediaError("missing_media", f"Foreign absolute path requires an explicit mapping: {value}")
         if not path.is_absolute():
             if project is None:
-                raise MediaError(
-                    "missing_project", "A project path is required for relative media"
-                )
-            path = Path(project).resolve().parent / path
+                raise MediaError("missing_project", "A project path is required for relative media")
+            path = Path(project).expanduser().resolve().parent / path
     path = path.expanduser().resolve()
     if not path.is_file():
         raise MediaError("missing_media", f"Media does not exist: {path}")
@@ -98,11 +110,6 @@ def _resolve(value, project=None, path_map=None):
 
 
 def read_source(source, *, project=None, path_map=None) -> AudioData:
-    """Read unprocessed samples as float32 (frames, channels), never resample or downmix.
-
-    A Take/Source can supply its document path. A MediaResult retains rendered lineage.
-    SECTION and MIDI require explicit host rendering, not a guessed offline transformation.
-    """
     identifiers = {}
     level = "source"
     lineage = None
@@ -112,18 +119,32 @@ def read_source(source, *, project=None, path_map=None) -> AudioData:
         source = source.path
     elif hasattr(source, "document"):
         project = project or source.document.source_path
-        identifiers = {"take_guid": getattr(source, "guid", None)}
-        for track in source.document.project.tracks:
-            for item in track.items:
-                if item.node is source.node:
-                    identifiers.update(track_guid=track.guid, item_guid=item.guid)
+        if hasattr(source, "takes") and not hasattr(source, "source"):
+            item_obj = source
+            identifiers = {"item_guid": getattr(item_obj, "guid", None)}
+            for track in item_obj.document.project.tracks:
+                if any(it.node is item_obj.node for it in track.items):
+                    identifiers["track_guid"] = track.guid
                     break
-        if hasattr(source, "source"):
-            source = source.source
-        if source is None or source.type in {"MIDI", "SECTION", "RPP_PROJECT"}:
-            raise MediaError(
-                "unsupported_source", "This source requires host interpretation"
+            active_take = next(
+                (tk for tk in item_obj.takes if getattr(tk, "selected", False)),
+                item_obj.takes[0] if item_obj.takes else None,
             )
+            if active_take is None:
+                raise MediaError("missing_media", "Item has no takes")
+            identifiers["take_guid"] = getattr(active_take, "guid", None)
+            source = active_take.source
+        else:
+            identifiers = {"take_guid": getattr(source, "guid", None)}
+            for track in source.document.project.tracks:
+                for item in track.items:
+                    if item.node is source.node:
+                        identifiers.update(track_guid=track.guid, item_guid=item.guid)
+                        break
+            if hasattr(source, "source"):
+                source = source.source
+        if source is None or source.type in {"MIDI", "SECTION", "RPP_PROJECT"}:
+            raise MediaError("unsupported_source", "This source requires host interpretation")
         if source.file_path is None:
             raise MediaError("missing_media", "Source has no FILE reference")
         source = source.file_path
@@ -131,6 +152,8 @@ def read_source(source, *, project=None, path_map=None) -> AudioData:
     np, sf = _audio()
     try:
         info = sf.info(path)
+        if info.samplerate <= 0 or info.channels <= 0:
+            raise MediaError("decode_failed", f"Invalid audio header in {path}")
         decoded_bytes = info.frames * info.channels * 4
         if decoded_bytes > MAX_AUDIO_DECODE_BYTES:
             raise MediaError(
@@ -140,8 +163,11 @@ def read_source(source, *, project=None, path_map=None) -> AudioData:
         samples, sr = sf.read(path, dtype="float32", always_2d=True)
     except MediaError:
         raise
-    except (RuntimeError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         raise MediaError("decode_failed", str(exc)) from exc
+    if sr <= 0:
+        raise MediaError("decode_failed", f"Non-positive sample rate: {sr}")
+    proj_path = Path(project).expanduser() if project is not None else None
     return AudioData(
         samples,
         sr,
@@ -156,9 +182,7 @@ def read_source(source, *, project=None, path_map=None) -> AudioData:
             "layout": "frames,channels",
             "time_range": [0, len(samples) / sr],
             "identifiers": identifiers,
-            "project_sha256": _hash(project)
-            if project and Path(project).is_file()
-            else None,
+            "project_sha256": _hash(proj_path) if proj_path and proj_path.is_file() else None,
             "lineage": lineage,
             "versions": _versions(),
         },
@@ -166,20 +190,42 @@ def read_source(source, *, project=None, path_map=None) -> AudioData:
 
 
 def _write(path, data):
-    path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf8"
-    )
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def _prepare(project, work_dir, path_map):
+def _seed_render_resource(target_res: Path, seed_resource=None) -> None:
+    from rac.runner.pool import PLUGIN_CACHE_FILES, _reject_tree_symlinks
+
+    raw_seed = seed_resource if seed_resource is not None else os.environ.get("RAC_REAPER_RESOURCE")
+    if not raw_seed:
+        return
+    src = Path(raw_seed).expanduser()
+    if not src.exists() or src.is_symlink() or not src.is_dir():
+        return
+    _reject_tree_symlinks(src, "resource")
+    target_res.mkdir(parents=True, exist_ok=True)
+    for name in PLUGIN_CACHE_FILES:
+        cand = src / name
+        if cand.is_file() and not cand.is_symlink():
+            shutil.copy2(cand, target_res / name)
+    effects = src / "Effects"
+    if effects.is_dir() and not effects.is_symlink() and not (target_res / "Effects").exists():
+        shutil.copytree(effects, target_res / "Effects")
+
+
+def _prepare(project, work_dir, path_map, seed_resource=None):
     from rac.rpp import parse
     from rac.rpp.patch import set_value
 
-    original = Path(project).resolve()
+    original = Path(project).expanduser().resolve()
     if not original.is_file():
         raise MediaError("missing_project", str(original))
-    root = Path(work_dir).resolve()
+    raw_work = Path(work_dir).expanduser()
+    if raw_work.is_symlink():
+        raise ValueError(f"work_dir must not be a symlink: {raw_work}")
+    root = raw_work.resolve()
     root.mkdir(parents=True, exist_ok=False)
+    _seed_render_resource(root / "resource", seed_resource)
     manifest = {
         "input_project": {"path": str(original), "sha256": _hash(original)},
         "media": [],
@@ -206,14 +252,16 @@ def _prepare(project, work_dir, path_map):
 
 
 def _script(path, body):
-    from rac.resources import read_text
     from rac.luagen.generator import BODY_PAT, validate
+    from rac.resources import read_text
 
-    text = BODY_PAT.sub(
-        lambda _: "local function body()\n" + body + "\nend\n-- " + "=" * 75,
+    text, count = BODY_PAT.subn(
+        lambda _: "local function body()\n" + body + "\nend",
         read_text("lua/entry.lua"),
     )
-    path.write_text(text, encoding="utf8")
+    if count != 1:
+        raise MediaError("template_error", "entry.lua body boundary missing")
+    path.write_text(text, encoding="utf-8")
     validate(path)
     return path
 
@@ -238,9 +286,7 @@ def _run(root, clone, body, save_as, reaper_bin, timeout):
     if not isinstance(proof.result, dict) or not proof.result.get("ok"):
         raise MediaError("operation_failed", str(proof.result), root / "manifest.json")
     if not save_as.is_file():
-        raise MediaError(
-            "save_failed", "Host did not save output", root / "manifest.json"
-        )
+        raise MediaError("save_failed", "Host did not save output", root / "manifest.json")
     return proof
 
 
@@ -249,7 +295,7 @@ def _failure(root, manifest, exc):
         exc.code
         if isinstance(exc, MediaError)
         else "timeout"
-        if isinstance(exc, subprocess.TimeoutExpired)
+        if isinstance(exc, (subprocess.TimeoutExpired, TimeoutError))
         else "operation_failed"
     )
     manifest.update(status="error", error={"code": code, "message": str(exc)})
@@ -268,43 +314,28 @@ def render(
     track_guids=None,
     path_map=None,
     reaper_bin=None,
+    resource=None,
     timeout=60,
 ) -> MediaResult:
-    """Render master output, optionally retaining the send/folder dependency component.
-
-    Track selection is not an isolated stem. Original track mute/solo state is retained.
-    The output and all host operations live in a newly created work directory.
-    """
+    from rac.environment import resolve_executable, run_bounded
     from rac.luagen.generator import _lua_literal as lua
-    from rac.environment import run_bounded, resolve_executable
     from rac.runner import platform
 
     _audio()
-    if (
-        not isinstance(sample_rate, int)
-        or sample_rate <= 0
-        or not isinstance(channels, int)
-        or channels < 1
-    ):
+    if not _is_int(sample_rate) or sample_rate <= 0 or not _is_int(channels) or channels < 1:
         raise ValueError("Positive integer sample rate and channel count required")
-    if (
-        not math.isfinite(tail_seconds)
-        or tail_seconds < 0
-        or not math.isfinite(timeout)
-        or timeout <= 0
-    ):
+    if not _is_finite_num(tail_seconds) or tail_seconds < 0 or not _is_finite_num(timeout) or timeout <= 0:
         raise ValueError("Invalid tail or timeout")
     if time_range is not None and (
         len(time_range) != 2
-        or not all(math.isfinite(v) for v in time_range)
+        or not all(_is_finite_num(v) for v in time_range)
         or not 0 <= time_range[0] < time_range[1]
     ):
         raise ValueError("Invalid time range")
-    if track_guids is not None and (
-        not track_guids or len(set(track_guids)) != len(track_guids)
-    ):
+    if track_guids is not None and (not track_guids or len(set(track_guids)) != len(track_guids)):
         raise ValueError("Track GUIDs must be nonempty and unique")
-    root, clone, manifest = _prepare(project, work_dir, path_map)
+    deadline = time.monotonic() + float(timeout)
+    root, clone, manifest = _prepare(project, work_dir, path_map, seed_resource=resource)
     try:
         output = root / "rendered.wav"
         saved = root / "render.rpp"
@@ -366,8 +397,12 @@ for _,tr in ipairs(tracks) do if selected[tr] then included[#included+1]=reaper.
         for key, value in config.items():
             body += f'assert(math.abs(reaper.GetSetProjectInfo(0,{lua(key)},0,false)-{lua(value)})<0.000001,"Render setting readback failed: {key}")\n'
         body += "RUN.result={ok=true,host=reaper.GetAppVersion(),tracks=included,plugins=plugins}\n"
-        proof = _run(root, clone, body, saved, reaper_bin, timeout)
+        run_budget = max(0.5, deadline - time.monotonic())
+        proof = _run(root, clone, body, saved, reaper_bin, run_budget)
         manifest["checks"]["host"] = True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Render timeout budget exhausted before -renderproject stage")
         command = platform.build_command(
             resolve_executable(platform.find_reaper(reaper_bin)),
             "-renderproject",
@@ -377,11 +412,11 @@ for _,tr in ipairs(tracks) do if selected[tr] then included[#included+1]=reaper.
             resource=root / "resource",
         )
         try:
-            proc = run_bounded(command, timeout=timeout)
+            proc = run_bounded(command, timeout=remaining)
         except subprocess.TimeoutExpired as exc:
-            (root / "render.log").write_text("Timed out: " + str(exc), encoding="utf8")
+            (root / "render.log").write_text("Timed out: " + str(exc), encoding="utf-8")
             raise
-        (root / "render.log").write_text(proc.stdout + proc.stderr, encoding="utf8")
+        (root / "render.log").write_text(proc.stdout + proc.stderr, encoding="utf-8")
         if proc.returncode:
             raise MediaError("render_failed", f"REAPER exited {proc.returncode}")
         if not output.is_file():
@@ -394,24 +429,15 @@ for _,tr in ipairs(tracks) do if selected[tr] then included[#included+1]=reaper.
             or not len(audio.samples)
             or not np.isfinite(audio.samples).all()
         ):
-            raise MediaError(
-                "audio_invalid",
-                "Rendered rate/channels/sample data do not match request",
-            )
+            raise MediaError("audio_invalid", "Rendered rate/channels/sample data do not match request")
         if time_range and abs(
-            len(audio.samples) / sample_rate
-            - (time_range[1] - time_range[0] + tail_seconds)
+            len(audio.samples) / sample_rate - (time_range[1] - time_range[0] + tail_seconds)
         ) > max(0.02, 2 / sample_rate):
-            raise MediaError(
-                "audio_invalid",
-                "Rendered duration differs from requested range and tail",
-            )
+            raise MediaError("audio_invalid", "Rendered duration differs from requested range and tail")
         metadata = {
             **audio.metadata,
             "level": "rendered",
-            "time_range": list(time_range)
-            if time_range
-            else [0, len(audio.samples) / sample_rate],
+            "time_range": list(time_range) if time_range else [0, len(audio.samples) / sample_rate],
             "tail_seconds": tail_seconds,
             "scope": "dependency-component-through-master" if track_guids else "master",
             "requested_tracks": track_guids,
@@ -441,20 +467,22 @@ def import_audio(
     position=0,
     path_map=None,
     reaper_bin=None,
+    resource=None,
     timeout=60,
 ) -> MediaResult:
-    """Add a new track and item using the host; save a new project and verify it."""
     from rac.luagen.generator import _lua_literal as lua
     from rac.rpp import parse
 
-    if not math.isfinite(position) or position < 0:
+    if not _is_finite_num(position) or position < 0:
         raise ValueError("Position must be finite and nonnegative")
-    data = read_source(audio)
+    if not _is_finite_num(timeout) or timeout <= 0:
+        raise ValueError("Timeout must be finite and positive")
+    data = read_source(audio, project=project, path_map=path_map)
     path = Path(data.metadata["path"])
     np, _ = _audio()
     if not len(data.samples) or not np.isfinite(data.samples).all():
         raise MediaError("audio_invalid", "Cannot import empty or nonfinite audio")
-    root, clone, manifest = _prepare(project, work_dir, path_map)
+    root, clone, manifest = _prepare(project, work_dir, path_map, seed_resource=resource)
     try:
         saved = root / "saved.rpp"
         body = f"""local index=reaper.CountTracks(0)
@@ -483,13 +511,16 @@ RUN.result={{ok=true,host=reaper.GetAppVersion(),track_guid=reaper.GetTrackGUID(
         if len(tracks) != 1 or tracks[0].name != name or len(tracks[0].items) != 1:
             raise MediaError("verification_failed", "Saved track differs")
         item = tracks[0].items[0]
+        if not item.takes:
+            raise MediaError("verification_failed", "Saved item has no takes")
         take = item.takes[0]
-        if (
-            abs(item.position - position) > 1e-8
-            or abs(item.length - len(data.samples) / data.sample_rate) > 1e-6
-        ):
+        if item.position is None or item.length is None:
+            raise MediaError("verification_failed", "Saved item timing missing")
+        if abs(item.position - position) > 1e-8 or abs(item.length - len(data.samples) / data.sample_rate) > 1e-6:
             raise MediaError("verification_failed", "Saved timing differs")
-        if _resolve(take.source.file_path, saved) != path:
+        if take.source is None or take.source.file_path is None:
+            raise MediaError("verification_failed", "Saved media source missing")
+        if _resolve(take.source.file_path, saved, path_map) != path:
             raise MediaError("verification_failed", "Saved media reference differs")
         metadata = {
             "level": "project",
