@@ -2,8 +2,8 @@ export interface DocField {
   label: string;
   description: string;
   subFields?: string[];
-  type?: string;
-  index?: string;
+  type?: string | null;
+  index?: number | string | null;
   tags?: string[];
 }
 
@@ -38,5 +38,5 @@ export interface RPPNode {
   values?: string;
   children?: RPPNode[];
   comment?: string;
-  sectionId?: string; // Links to DocSection.id (project, track, item, etc.)
+  sectionId?: string;
 }

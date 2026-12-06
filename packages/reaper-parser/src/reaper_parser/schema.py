@@ -8,6 +8,22 @@ from pathlib import Path
 import re
 
 SCHEMA_PATH = files("reaper_parser").joinpath("data/rpp_schema.json")
+_TAKE_ITEM_SHARED_KEYS = {"PLAYRATE", "CHANMODE", "TKM", "SM", "TMINFO", "TM"}
+
+
+def _lookup_entry(keys: dict, section: str, key: str) -> dict | None:
+    direct = keys.get(f"{section}:{key}")
+    if direct:
+        return direct
+    found = next(
+        (e for e in keys.values() if e.get("context", e["section"]) == section and key in e.get("tokens", [])),
+        None,
+    )
+    if found is not None:
+        return found
+    if section == "take" and key in _TAKE_ITEM_SHARED_KEYS:
+        return keys.get(f"item:{key}")
+    return None
 
 
 @lru_cache(maxsize=8)
@@ -26,23 +42,12 @@ def load(path: str | Path | None = None) -> dict:
 
 
 def key_meta(section: str, key: str, path: str | Path | None = None) -> dict | None:
-    keys = _schema_ref(path)["keys"]
-    direct = keys.get(f"{section}:{key}")
-    if direct:
-        return copy.deepcopy(direct)
-    found = next(
-        (e for e in keys.values() if e.get("context", e["section"]) == section and key in e.get("tokens", [])),
-        None,
-    )
+    found = _lookup_entry(_schema_ref(path)["keys"], section, key)
     return copy.deepcopy(found) if found is not None else None
 
 
 def field_meta(section: str, key: str, index: int, path: str | Path | None = None) -> dict | None:
-    keys = _schema_ref(path)["keys"]
-    meta = keys.get(f"{section}:{key}") or next(
-        (e for e in keys.values() if e.get("context", e["section"]) == section and key in e.get("tokens", [])),
-        None,
-    )
+    meta = _lookup_entry(_schema_ref(path)["keys"], section, key)
     if not meta:
         return None
     for f in meta["fields"]:

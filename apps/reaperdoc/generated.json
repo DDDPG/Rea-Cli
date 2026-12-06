@@ -1,7 +1,7 @@
 {
   "meta": {
     "schema_version": "1.0.0",
-    "schema_sha256": "ab863f46c85b256d7f64b335bf1c56a1588530d204e4d6f1873b7d1d8da9ddad",
+    "schema_sha256": "f919b031c7cf81ebb9fded1d9488d7ac1525a0c1fd14e1cd8551acd0203db6d4",
     "source": "ReaperDoc @ 6416435fdf4cc7e38346fd7875f5d04949b431a2",
     "source_file_base": "reaper_agent_cli",
     "source_file_note": "Each entry's sourceFile is relative to the reaper_agent_cli source workspace, not to this repository and not to ReaperDoc. That workspace is not shipped; see reference/source-manifest.json. An empty sourceFile means no specific source file was recorded.",
@@ -240,10 +240,10 @@
               "description": "project default pan mode",
               "type": "int",
               "subFields": [
-                "0 = stereo balance",
-                "3 = stereo pan",
-                "5 = dual pan",
-                "6 = REAPER 3.x balance"
+                "0 = classic REAPER 3.x balance",
+                "3 = stereo balance",
+                "5 = stereo pan",
+                "6 = dual pan"
               ],
               "tags": [
                 "documented"
@@ -3681,7 +3681,7 @@
         },
         {
           "name": "e/E",
-          "description": "",
+          "description": "(Muted events use em/Em.)",
           "isChunk": false,
           "tags": [
             "MIDI"
@@ -5506,7 +5506,7 @@
     }
   ],
   "structure": {
-    "key": "<REAPER_PROJECT>",
+    "key": "<REAPER_PROJECT",
     "values": "0.1 \"7.48/macOS-arm64\" 1766225573",
     "sectionId": "project",
     "children": [
@@ -5687,7 +5687,7 @@
         "sectionId": "project"
       },
       {
-        "key": "<MASTERFXLIST>",
+        "key": "<MASTERFXLIST",
         "sectionId": "project",
         "children": [
           {
@@ -5714,7 +5714,7 @@
       },
       {
         "key": "<MASTERPLAYSPEEDENV",
-        "sectionId": "envelope",
+        "sectionId": "project",
         "children": [
           {
             "key": "EGUID",
@@ -5750,7 +5750,7 @@
       },
       {
         "key": "<TEMPOENVEX",
-        "sectionId": "envelope",
+        "sectionId": "project",
         "children": [
           {
             "key": "EGUID",
@@ -5977,7 +5977,7 @@
           },
           {
             "key": "<FXCHAIN",
-            "sectionId": "fx",
+            "sectionId": "track",
             "children": [
               {
                 "key": "WNDRECT",
@@ -6462,12 +6462,12 @@
               {
                 "key": "PLAYRATE",
                 "values": "2 1 0 -1 0 0.0025",
-                "sectionId": "take"
+                "sectionId": "item"
               },
               {
                 "key": "CHANMODE",
                 "values": "0",
-                "sectionId": "take"
+                "sectionId": "item"
               },
               {
                 "key": "GUID",
@@ -6895,7 +6895,7 @@
             "children": [
               {
                 "key": "EGUID",
-                "values": "{60736C76-8B79-B04B-B199-74AFC22A6F70}",
+                "values": "{60736C76-8B79-B04B-B199-74AFC22A6F71}",
                 "sectionId": "envelope"
               },
               {
@@ -6941,7 +6941,7 @@
             "children": [
               {
                 "key": "EGUID",
-                "values": "{8EA5F0AD-160F-5149-BA05-51A5B0DB1D3C}",
+                "values": "{8EA5F0AD-160F-5149-BA05-51A5B0DB1D3D}",
                 "sectionId": "envelope"
               },
               {
@@ -7019,7 +7019,7 @@
           },
           {
             "key": "<FXCHAIN",
-            "sectionId": "fx",
+            "sectionId": "track",
             "children": [
               {
                 "key": "WNDRECT",

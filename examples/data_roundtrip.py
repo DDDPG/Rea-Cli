@@ -1,26 +1,26 @@
-"""Deterministic source → render → NumPy gain → new track → selected render.
-
-Run with reacli[audio] installed and REAPER/Lua configured:
-python examples/data_roundtrip.py /absolute/new-directory
-"""
+from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
-import numpy as np
-import soundfile as sf
-from rac.media import read_source, render, import_audio
+
+from rac.media import import_audio, read_source, render
 from rac.rpp import parse
 from rac.rpp.parser import quote_value
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
     parser.add_argument("--reaper-bin")
-    args = parser.parse_args()
-    root = args.output.resolve()
+    args = parser.parse_args(argv)
+    try:
+        import numpy as np
+        import soundfile as sf
+    except ImportError as exc:
+        raise SystemExit("Install reacli[audio] (numpy and soundfile) to run data_roundtrip.py") from exc
+    root = args.output.expanduser().resolve()
     root.mkdir(parents=True, exist_ok=False)
     sr = 48000
     t = np.arange(sr, dtype=np.float64) / sr
@@ -34,7 +34,8 @@ def main():
     project.write_text(
         "<REAPER_PROJECT 0.1 7.48 1\n  SAMPLERATE 48000 1 0\n  <TRACK {10000000-0000-0000-0000-000000000001}\n    NAME Source\n    VOLPAN 1 0 1 -1 1\n    <ITEM\n      POSITION 0\n      LENGTH 1\n      IGUID {10000000-0000-0000-0000-000000000002}\n      GUID {10000000-0000-0000-0000-000000000003}\n      VOLPAN 1 0 1 -1\n      <SOURCE WAVE\n        FILE "
         + quote_value(str(source))
-        + "\n      >\n    >\n  >\n>\n"
+        + "\n      >\n    >\n  >\n>\n",
+        encoding="utf-8",
     )
     before = hashlib.sha256(project.read_bytes()).hexdigest()
     raw = read_source(parse(project).project.tracks[0].items[0].takes[0])
@@ -48,13 +49,8 @@ def main():
         reaper_bin=args.reaper_bin,
     )
     rendered = read_source(first)
-    assert (
-        rendered.metadata["level"] == "rendered" and raw.metadata["level"] == "source"
-    )
-    assert (
-        rendered.samples.shape == signal.shape
-        and np.max(np.abs(rendered.samples)) > 0.1
-    )
+    assert rendered.metadata["level"] == "rendered" and raw.metadata["level"] == "source"
+    assert rendered.samples.shape == signal.shape and np.max(np.abs(rendered.samples)) > 0.1
     processed = rendered.samples * np.float32(0.5)
     output = root / "processed.wav"
     sf.write(output, processed, sr, subtype="FLOAT")
@@ -97,7 +93,7 @@ def main():
         },
         "host": first.proof.result["host"],
     }
-    (root / "roundtrip.json").write_text(json.dumps(report, indent=2) + "\n")
+    (root / "roundtrip.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
 

@@ -1,17 +1,18 @@
-"""Generate all RPP consumers from the reviewed JSON source. --check never writes."""
-
 from __future__ import annotations
-import argparse, hashlib, json
+
+import argparse
+import hashlib
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def encode(value):
+def encode(value) -> str:
     return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
 
 
-def products(root=ROOT):
+def products(root=ROOT) -> dict[Path, str]:
     source = root / "schema/rpp/spec.json"
     data = json.loads(source.read_text(encoding="utf-8"))
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
@@ -69,18 +70,14 @@ def products(root=ROOT):
     runtime = {
         "meta": meta,
         "keys": keys,
-        "sections": [
-            {"id": s["id"], "entry_count": len(s["entries"])} for s in sections
-        ],
+        "sections": [{"id": s["id"], "entry_count": len(s["entries"])} for s in sections],
     }
     fields = [f for e in data["entries"] for f in e["fields"]]
     coverage = {
         "meta": meta,
         "field_records": len(fields),
         "confirmed_semantics": sum(f["semantic_status"] == "confirmed" for f in fields),
-        "documented_semantics": sum(
-            f["semantic_status"] == "documented" for f in fields
-        ),
+        "documented_semantics": sum(f["semantic_status"] == "documented" for f in fields),
         "unknown_semantics": sum(f["semantic_status"] == "unknown" for f in fields),
         "typed_read": "generic field access for individually indexed fields; ranges remain raw",
         "parser_write_verified": sum(f["write_status"] == "verified" for f in fields),
@@ -93,7 +90,6 @@ def products(root=ROOT):
         ),
         root / "schema/rpp/generated/coverage.json": encode(coverage),
     }
-    # During the contract phase packages need not have migrated yet.
     targets = [
         root / "packages/reaper-parser/src/reaper_parser/data/rpp_schema.json",
         root / "packages/reacli/src/rac/data/knowledge/rpp_schema.json",
@@ -110,7 +106,7 @@ def products(root=ROOT):
     return outputs
 
 
-def main():
+def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--check", action="store_true")
     a = p.parse_args()

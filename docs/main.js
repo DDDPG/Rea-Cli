@@ -1,4 +1,3 @@
-/* Rea-Cli 落地页交互：菜单 / 复制 / 选项卡 / 工作台聚焦 / 滚动显现 */
 (function () {
   "use strict";
 
@@ -7,7 +6,6 @@
   var reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var I18N = window.SITE_I18N || {};
 
-  /* ---------- Toast（aria-live 复制反馈） ---------- */
   var toast = document.getElementById("toast");
   var toastTimer = null;
   function showToast(message) {
@@ -20,7 +18,6 @@
     }, 1800);
   }
 
-  /* ---------- 复制（含 file:// 等非安全上下文回退） ---------- */
   function copyText(text) {
     if (navigator.clipboard && window.isSecureContext) {
       return navigator.clipboard.writeText(text).then(
@@ -30,7 +27,9 @@
     }
     return Promise.resolve(legacyCopy(text));
   }
+
   function legacyCopy(text) {
+    var prevFocus = document.activeElement;
     var ta = document.createElement("textarea");
     ta.value = text;
     ta.setAttribute("readonly", "");
@@ -41,69 +40,84 @@
     ta.select();
     ta.setSelectionRange(0, ta.value.length);
     var ok = false;
-    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    try { ok = Boolean(document.execCommand("copy")); } catch (err) { ok = false; }
     document.body.removeChild(ta);
+    if (prevFocus && typeof prevFocus.focus === "function") {
+      try { prevFocus.focus(); } catch (err2) {}
+    }
     return ok;
   }
 
   Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (btn) {
     btn.addEventListener("click", function () {
-      var target = document.querySelector(btn.getAttribute("data-copy"));
+      var selector = btn.getAttribute("data-copy");
+      if (!selector) return;
+      var target = null;
+      try { target = document.querySelector(selector); } catch (err) { target = null; }
       if (!target) return;
-      copyText(target.innerText).then(function (ok) {
-        btn.classList.add("is-copied");
-        showToast(ok ? (I18N.copied || "已复制到剪贴板") : (I18N.copyFail || "复制失败，请手动选择文本"));
-        window.setTimeout(function () { btn.classList.remove("is-copied"); }, 1600);
+      var content = target.textContent || "";
+      copyText(content).then(function (ok) {
+        window.clearTimeout(btn._copyTimer);
+        if (ok) {
+          btn.classList.add("is-copied");
+          showToast(I18N.copied || "已复制到剪贴板");
+          btn._copyTimer = window.setTimeout(function () { btn.classList.remove("is-copied"); }, 1600);
+        } else {
+          btn.classList.remove("is-copied");
+          showToast(I18N.copyFail || "复制失败，请手动选择文本");
+        }
       });
     });
   });
 
-  /* ---------- 通用选项卡（含方向键导航） ---------- */
   function setupTabs(tablistSelector) {
-    var tablist = document.querySelector(tablistSelector);
-    if (!tablist) return;
-    var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+    var tablists = document.querySelectorAll(tablistSelector);
+    Array.prototype.forEach.call(tablists, function (tablist) {
+      var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+      if (!tabs.length) return;
 
-    function activate(tab, moveFocus) {
-      tabs.forEach(function (t) {
-        var selected = t === tab;
-        t.setAttribute("aria-selected", selected ? "true" : "false");
-        t.classList.toggle("is-active", selected);
-        t.tabIndex = selected ? 0 : -1;
-        var panel = document.getElementById(t.getAttribute("aria-controls"));
-        if (panel) {
-          panel.hidden = !selected;
-          panel.classList.toggle("is-active", selected);
+      function activate(tab, moveFocus) {
+        tabs.forEach(function (t) {
+          var selected = t === tab;
+          t.setAttribute("aria-selected", selected ? "true" : "false");
+          t.classList.toggle("is-active", selected);
+          t.tabIndex = selected ? 0 : -1;
+          var ctrl = t.getAttribute("aria-controls");
+          var panel = ctrl ? document.getElementById(ctrl) : null;
+          if (panel) {
+            panel.hidden = !selected;
+            panel.classList.toggle("is-active", selected);
+          }
+        });
+        if (moveFocus) tab.focus();
+      }
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener("click", function () { activate(tab, false); });
+      });
+
+      tablist.addEventListener("keydown", function (event) {
+        var index = tabs.indexOf(document.activeElement);
+        if (index < 0) return;
+        var next = null;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
+        else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        if (next !== null) {
+          event.preventDefault();
+          activate(tabs[next], true);
         }
       });
-      if (moveFocus) tab.focus();
-    }
-
-    tabs.forEach(function (tab) {
-      tab.addEventListener("click", function () { activate(tab, false); });
-    });
-
-    tablist.addEventListener("keydown", function (event) {
-      var index = tabs.indexOf(document.activeElement);
-      if (index < 0) return;
-      var next = null;
-      if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
-      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
-      else if (event.key === "Home") next = 0;
-      else if (event.key === "End") next = tabs.length - 1;
-      if (next !== null) {
-        event.preventDefault();
-        activate(tabs[next], true);
-      }
     });
   }
   setupTabs(".seg");
 
-  /* ---------- 平滑波形生成（确定性种子，镜像填充） ---------- */
   function buildWavePath(seed, w, h) {
-    var s = (seed >>> 0) || 1;
+    var parsed = Number(seed);
+    var s = Number.isFinite(parsed) ? ((parsed + 1) >>> 0) || 1 : 1;
     function rnd() { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }
-    var cx = h / 2, n = Math.floor(w / 3), pts = [], prev = 0.25, i, t, env, target;
+    var cx = h / 2, n = Math.max(1, Math.floor(w / 3)), pts = [], prev = 0.25, i, t, env, target;
     for (i = 0; i <= n; i++) {
       t = i / n;
       env = 0.3 + 0.7 * Math.sin(Math.PI * Math.min(1, Math.max(0.001, t)));
@@ -130,6 +144,7 @@
     d += " L0," + yBot(0).toFixed(1) + " Z";
     return d;
   }
+
   function buildSinePath(w, h) {
     var cx = h / 2, amp = h * 0.34, cycles = 7, d = "M0," + cx, x, y;
     for (x = 2; x <= w; x += 2) {
@@ -138,20 +153,21 @@
     }
     return d;
   }
+
   Array.prototype.forEach.call(document.querySelectorAll(".daw-wave"), function (svg) {
     var seed = svg.getAttribute("data-seed");
     var path = svg.querySelector("path");
     if (!path) {
-      path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path = document.createElementNS("http:\x2f\x2fwww.w3.org/2000/svg", "path");
       svg.appendChild(path);
     }
     path.setAttribute("d", seed === "sine" ? buildSinePath(120, 24) : buildWavePath(parseInt(seed, 10), 120, 24));
   });
 
-  /* ---------- 工作流：步骤切换 + 产物飞行衔接 ---------- */
   var flow = document.getElementById("flow");
   if (flow) {
     var flowTabs = Array.prototype.slice.call(flow.querySelectorAll(".flow-tab"));
+    var flowTabsRoot = flow.querySelector(".flow-tabs");
     var flowTexts = Array.prototype.slice.call(flow.querySelectorAll(".flow-text"));
     var flowCodes = Array.prototype.slice.call(flow.querySelectorAll(".flow-code"));
     var flowLists = Array.prototype.slice.call(flow.querySelectorAll(".verify-list"));
@@ -182,15 +198,24 @@
     }
 
     var glowTimer = null;
+    var activeGlowEl = null;
     function pulseGlow(i) {
       if (reduceMotion) return;
       window.clearTimeout(glowTimer);
+      if (activeGlowEl) {
+        activeGlowEl.classList.remove("is-glow");
+        activeGlowEl = null;
+      }
       var el = [flowCodes[i], flowDaw, flow.querySelector(".verify")][i];
       if (!el) return;
       el.classList.remove("is-glow");
       void el.offsetWidth;
       el.classList.add("is-glow");
-      glowTimer = window.setTimeout(function () { el.classList.remove("is-glow"); }, 560);
+      activeGlowEl = el;
+      glowTimer = window.setTimeout(function () {
+        el.classList.remove("is-glow");
+        if (activeGlowEl === el) activeGlowEl = null;
+      }, 560);
     }
 
     function setStep(i, moveFocus) {
@@ -217,28 +242,29 @@
       if (flowVerifyTitle) flowVerifyTitle.textContent = STEP_VERIFY[i];
       if (flowNote) flowNote.hidden = i !== 1;
       pulseGlow(i);
-      if (moveFocus) flowTabs[i].focus();
+      if (moveFocus && flowTabs[i]) flowTabs[i].focus();
     }
 
     flowTabs.forEach(function (tab, i) {
       tab.addEventListener("click", function () { setStep(i, false); });
     });
-    flow.querySelector(".flow-tabs").addEventListener("keydown", function (event) {
-      var index = flowTabs.indexOf(document.activeElement);
-      if (index < 0) return;
-      var next = null;
-      if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % flowTabs.length;
-      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + flowTabs.length) % flowTabs.length;
-      else if (event.key === "Home") next = 0;
-      else if (event.key === "End") next = flowTabs.length - 1;
-      if (next !== null) {
-        event.preventDefault();
-        setStep(next, true);
-      }
-    });
+    if (flowTabsRoot && flowTabs.length) {
+      flowTabsRoot.addEventListener("keydown", function (event) {
+        var index = flowTabs.indexOf(document.activeElement);
+        if (index < 0) return;
+        var next = null;
+        if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % flowTabs.length;
+        else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + flowTabs.length) % flowTabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = flowTabs.length - 1;
+        if (next !== null) {
+          event.preventDefault();
+          setStep(next, true);
+        }
+      });
+    }
   }
 
-  /* ---------- 首屏工作台：悬停即切换（点击/焦点仍可用） ---------- */
   var bench = document.querySelector(".bench");
   if (bench) {
     var nodes = Array.prototype.slice.call(bench.querySelectorAll(".bench-node"));
@@ -263,7 +289,6 @@
     });
   }
 
-  /* ---------- 移动端菜单 ---------- */
   var toggle = document.querySelector(".nav-toggle");
   var menu = document.getElementById("mobile-menu");
   if (toggle && menu) {
@@ -275,7 +300,7 @@
     };
     toggle.addEventListener("click", function () { setMenu(menu.hidden); });
     menu.addEventListener("click", function (event) {
-      if (event.target.closest("a")) setMenu(false);
+      if (event.target && event.target.closest && event.target.closest("a")) setMenu(false);
     });
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && !menu.hidden) {
@@ -290,7 +315,6 @@
     });
   }
 
-  /* ---------- 头部滚动态 ---------- */
   var header = document.getElementById("site-header");
   if (header) {
     var onScroll = function () {
@@ -300,7 +324,6 @@
     onScroll();
   }
 
-  /* ---------- 滚动显现 ---------- */
   var revealEls = document.querySelectorAll(".reveal");
   if (reduceMotion || !("IntersectionObserver" in window)) {
     Array.prototype.forEach.call(revealEls, function (el) { el.classList.add("in-view"); });

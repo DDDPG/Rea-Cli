@@ -9,6 +9,10 @@
       "DOM",
       "DOM.Iterable"
     ],
+    "strictNullChecks": true,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "alwaysStrict": true,
     "skipLibCheck": true,
     "types": [
       "node"
