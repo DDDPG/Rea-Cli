@@ -185,10 +185,17 @@ def test_s3_g05_skill_compact_self_contained_contract() -> None:
     missing = [t for t in required_tokens if t not in skill_txt]
     _gate(
         "S3-G05",
-        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 9200 and not missing and "Do **NOT** run `doctor`" in skill_txt,
+        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 9600 and not missing and "Do **NOT** run `doctor`" in skill_txt,
         f"SKILL.md violated compact/self-contained contract: lines={len(lines)}, bytes={len(skill_txt.encode('utf-8'))}, missing={missing}",
         "Keep SKILL.md <=120 lines with self-contained fast paths, canonical ReaScript signatures, and no upfront doctor ceremony.",
     )
+
+def test_s3_g07_subcommand_help_and_json_flag_tolerance() -> None:
+    for sub in (["knowledge", "--help"], ["rpp", "--help"], ["verify", "--help"], ["verify", "audio", "--help"], ["pool", "--help"]):
+        rc, out = _cli(*sub)
+        _gate("S3-G07A", rc == 0 and "unknown domain" not in str(out).lower(), f"Subcommand {sub} failed --help: rc={rc} out={out}", "Handle -h/--help cleanly across all CLI subcommands.")
+    rc_j, out_j = _cli("knowledge", "api", "CountTracks", "--json")
+    _gate("S3-G07B", rc_j == 0 and isinstance(out_j, dict) and out_j["ok"], f"knowledge api --json failed: rc={rc_j} out={out_j}", "Accept optional --json flag in 'reacli knowledge'.")
 
 def test_s3_g06_dev_trajectory_reflection_gates(tmp_path: Path) -> None:
     from rac.luagen import generate

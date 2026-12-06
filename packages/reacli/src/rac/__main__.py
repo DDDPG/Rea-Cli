@@ -3,9 +3,7 @@ from __future__ import annotations
 import argparse, json, math, re, shutil, sys, tempfile, wave
 from pathlib import Path
 from rac.environment import EnvironmentError
-from rac.rpp import parse
-from rac.rpp.parser import RPPParseError
-from rac.runner.pool import PoolBlocked
+from rac.rpp import parse; from rac.rpp.parser import RPPParseError; from rac.runner.pool import PoolBlocked
 
 CLI_HELP = "reacli — REAPER project, scripting and audio verification tools\n\nUsage: reacli <command> [options]\n  rpp validate|inspect|diff|get ... | knowledge rpp|api|search ... | check SCRIPT.lua [--headless]\n  run --project P [--code|--ops ..] | exec --project P --script S | pool exec --jobs JSON\n  verify audio FILE --expect K=V | resources --output DIR | init [--resource DIR] | doctor [--json]\n"
 
@@ -26,8 +24,7 @@ def _midi_note_count(src) -> int | None:
     if not hasattr(src, "events"): return None
     n = 0
     for ev in src.events:
-        try:
-            if len(ev.values) >= 4 and (int(ev.values[1], 16) & 0xF0) == 0x90 and int(ev.values[3], 16) > 0: n += 1
+        try: n += int(len(ev.values) >= 4 and (int(ev.values[1], 16) & 0xF0) == 0x90 and int(ev.values[3], 16) > 0)
         except ValueError: pass
     return n
 
@@ -70,7 +67,7 @@ _bool_or_float = lambda raw: (True, None) if (low := raw.strip().lower()) in ("t
 
 def cmd_verify_audio(args):
     from rac.verify import expect_audio; from rac.verify.audio import AudioExpectError
-    if not args: raise ValueError("usage: rac verify audio <FILE> [--expect K=V ...]")
+    if not args or args[0] in ("-h", "--help"): print("usage: rac verify audio <FILE> [--expect K=V ...]"); return 0 if args else 4
     f, expects = str(Path(args[0]).expanduser()), {}
     for item in (a for a in args[1:] if a != "--expect"):
         if "=" in item: expects.__setitem__(*item.split("=", 1))
@@ -146,8 +143,8 @@ def cmd_pool_exec(args):
 
 def cmd_knowledge(args):
     from rac.luagen import suggest_api; from rac.resources import read_text; from rac.rpp import schema as rpp_schema
-    if not args: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>", file=sys.stderr); return 4
-    domain, rest = args[0], [x for x in args[1:] if x != "--compact"]; compact = "--compact" in args[1:]
+    if not args or args[0] in ("-h", "--help") or "--help" in args or "-h" in args: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>"); return 0 if args else 4
+    domain, rest = args[0], [x for x in args[1:] if x not in ("--compact", "--json")]; compact = "--compact" in args[1:]
     if not rest: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>", file=sys.stderr); return 4
     if domain == "rpp":
         query = " ".join(rest); all_keys = rpp_schema.load().get("keys", {})
@@ -207,6 +204,7 @@ def main(argv=None):
     cmd, args = argv[0], argv[1:]
     try:
         if cmd in ("doctor", "init", "resources", "exec", "run", "check", "knowledge"): return {"doctor": cmd_doctor, "init": cmd_init, "resources": cmd_resources, "exec": cmd_exec, "run": cmd_run, "check": cmd_check, "knowledge": cmd_knowledge}[cmd](args)
+        if cmd in {"rpp", "verify", "pool"} and args and (args[0] in ("-h", "--help") or "--help" in args or "-h" in args): print(CLI_HELP); return 0
         if cmd == "rpp":
             if (args[0] if args else "", len(args)) in {("validate", 2), ("inspect", 2), ("diff", 3), ("get", 3)}: return {"validate": cmd_rpp_validate, "inspect": cmd_rpp_inspect, "diff": cmd_rpp_diff, "get": cmd_rpp_get}[args[0]](args[1:])
             print("usage: rac rpp validate|inspect|diff|get ...", file=sys.stderr); return 4

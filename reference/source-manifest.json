@@ -486,7 +486,7 @@
     {
       "destination": "integrations/agents/reaper-agent-cli/SKILL.md",
       "description": "Current standalone agent bundle documentation",
-      "destination_sha256": "c36f4478d8f0eb17cae9dce0088e9c434a7dcc391dae81e9ce6bc983c40d5d18"
+      "destination_sha256": "ff04e9b8734b842556bf6cbdf087a34501f4c67e0051b3e47c67dd5834111327"
     },
     {
       "destination": "integrations/agents/reaper-agent-cli/reference/quickstart.md",
