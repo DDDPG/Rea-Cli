@@ -144,8 +144,6 @@ RUN.result.sends = reaper.GetTrackNumSends(tr, 0)
     proof = run(project, script, save_as=saved, timeout=45,
                 resource=root / "独立 resource", run_root=root / "runs")
     (root / "result.json").write_text(json.dumps(proof.to_dict(), indent=2))
-    # MIDI edits mark the project dirty. The runner's documented bounded
-    # teardown may close a save-confirmation dialog after the verified save-copy.
     assert proof.ok, proof.to_dict()
     assert proof.result["media_seconds"] == pytest.approx(1, abs=0.001)
     assert "ReaEQ" in proof.result["fx_name"]

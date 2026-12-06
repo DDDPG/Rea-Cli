@@ -1,5 +1,3 @@
--- Composition body, not a standalone ReaScript. See build_inspector.py.
--- Read-only project inspection; the bundled entry controls proof and shutdown.
 local function body()
   local tracks = {}
   for index = 0, reaper.CountTracks(0) - 1 do

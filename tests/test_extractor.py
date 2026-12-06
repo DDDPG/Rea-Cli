@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""tests/test_extractor.py — extract_reaperdoc 正负例回归 (纯标准库)
-
-用法: python3 tests/test_extractor.py  (从 repo 根目录)
-"""
 import sys
 from pathlib import Path
 
-from rac.knowledge.extract_reaperdoc import TSLiteralParser, extract_const  # noqa: E402
+from rac.knowledge.extract_reaperdoc import TSLiteralParser, extract_const
 
 passed = failed = 0
 
@@ -22,7 +18,6 @@ def check(name, fn):
         print(f"❌ {name}: {e}")
 
 
-# --- 正例 ---
 def t_basic_object():
     v = TSLiteralParser('{ name: "VOLPAN", n: 3, f: 0.5, b: true }').parse_value()
     assert v == {"name": "VOLPAN", "n": 3, "f": 0.5, "b": True}, v
@@ -50,7 +45,6 @@ def t_extract_const_anchored():
     assert v == [{"a": 1}], v
 
 
-# --- 负例 (必须报错, 不得静默接受) ---
 def _expect_syntax_error(src):
     try:
         TSLiteralParser(src).parse_value()

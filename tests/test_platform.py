@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""tests/test_platform.py — 跨平台路由单元测试 (标准库, 脚本式)。
-用法: python3 tests/test_platform.py"""
 import os
 import sys
 from pathlib import Path
@@ -9,7 +7,7 @@ from unittest import mock
 ROOT = Path(__file__).parent.parent
 
 
-from rac.runner import platform as P  # noqa: E402
+from rac.runner import platform as P
 
 passed = failed = 0
 
@@ -82,10 +80,10 @@ def t_find_reaper_env_over_candidates():
 def t_resource_dir_priority():
     with mock.patch.dict(os.environ, {"RAC_REAPER_RESOURCE": "/new",
                                       "RAC_RESOURCE_DIR": "/old"}, clear=False):
-        assert P.resource_dir() == Path("/new")           # 规范名优先
+        assert P.resource_dir() == Path("/new")
     with mock.patch.dict(os.environ, {"RAC_RESOURCE_DIR": "/old"}, clear=True):
-        assert P.resource_dir() == Path("/old")           # 旧名别名生效
-    assert P.resource_dir("/explicit") == Path("/explicit")  # 显式最高
+        assert P.resource_dir() == Path("/old")
+    assert P.resource_dir("/explicit") == Path("/explicit")
 
 
 def t_resource_dir_mac_isolated():
@@ -104,12 +102,11 @@ def t_ensure_resource_seeds_and_idempotent(tmp=None):
     text = ini.read_text()
     assert "audiodev=dummy" in text and "audiocfgopen=0" in text, text
     with mock.patch.object(P, "IS_LINUX", True), mock.patch.object(P, "IS_MAC", False):
-        P.ensure_resource(d)  # 幂等: 不报错、内容仍含关键项
+        P.ensure_resource(d)
     assert "audiodev=dummy" in ini.read_text()
 
 
 def t_runner_uses_build_command():
-    """runner._run_impl 应通过 platform.build_command 构造命令 (Linux 前置 xvfb)。"""
     import rac.runner.runner as R
     captured = {}
 
@@ -142,7 +139,6 @@ def t_runner_uses_build_command():
 
 
 def t_make_worker_linux_resource_no_wrapper():
-    """Linux make_worker 应产出独立资源目录 (含 headless ini), 不再生成 shell 封装。"""
     import tempfile
     import rac.runner.pool as POOL
     wd = Path(tempfile.mkdtemp(prefix="rac_worker_"))

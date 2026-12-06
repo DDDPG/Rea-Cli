@@ -1,4 +1,3 @@
--- Independent readback only. Does not create or repair the candidate.
 local function body()
   local function effects(track)
     local out = {}

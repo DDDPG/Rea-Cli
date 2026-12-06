@@ -1,4 +1,3 @@
-"""Project installer contracts: isolation, collision refusal and real CLI binding."""
 import importlib.util
 from pathlib import Path
 import subprocess
@@ -26,7 +25,6 @@ def test_collision_refuses_all_targets_before_mutation(tmp_path):
 
 def test_project_install_executes_bound_cli_and_exports_starters(tmp_path):
     pytest.importorskip('numpy'); pytest.importorskip('soundfile')
-    # Existing harness configuration is outside installer ownership.
     config = tmp_path / '.claude/settings.json'
     config.parent.mkdir(); config.write_text('{"custom":true}')
     report = installer.install(tmp_path, list(installer.LOCATIONS), runtime_python=sys.executable)

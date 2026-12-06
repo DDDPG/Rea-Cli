@@ -1,4 +1,3 @@
-"""Resource seeding must never consume or modify its source directory."""
 from pathlib import Path
 
 import pytest

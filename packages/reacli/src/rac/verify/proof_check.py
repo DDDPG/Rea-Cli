@@ -12,14 +12,8 @@ class ProofCheckError(AssertionError):
 
 
 def proof_check(proof) -> None:
-    if isinstance(proof, (str, Path)):
-        data = json.loads(Path(proof).expanduser().read_text(encoding="utf-8"))
-    elif hasattr(proof, "to_dict"):
-        data = proof.to_dict()
-    else:
-        data = proof
-    err = _validate_proof(data)
-    if err:
+    data = json.loads(Path(proof).expanduser().read_text(encoding="utf-8")) if isinstance(proof, (str, Path)) else proof.to_dict() if hasattr(proof, "to_dict") else proof
+    if err := _validate_proof(data):
         raise ProofCheckError(err)
     ts = []
     for idx, entry in enumerate(data.get("log", [])):
@@ -35,20 +29,11 @@ def proof_check(proof) -> None:
 
 def state_delta(proof_a, proof_b) -> dict:
     sa, sb = proof_a.state, proof_b.state
-    keys = set(sa) | set(sb)
-    return {
-        k: (sa.get(k), sb.get(k))
-        for k in keys
-        if sa.get(k) != sb.get(k) and k not in ("project_path", "dirty")
-    }
+    return {k: (sa.get(k), sb.get(k)) for k in set(sa) | set(sb) if sa.get(k) != sb.get(k) and k not in ("project_path", "dirty")}
 
 
 def is_noop_sequence(proofs: list, window: int = 3) -> bool:
     if isinstance(window, bool) or not isinstance(window, int) or window < 1:
         raise ValueError(f"window must be an integer >= 1, got {window!r}")
-    if len(proofs) < window:
-        return False
-    tail = proofs[-window:]
-    if not all(getattr(p, "ok", False) and getattr(p, "state_hash", None) for p in tail):
-        return False
-    return len({p.state_hash for p in tail}) == 1
+    tail = proofs[-window:] if len(proofs) >= window else []
+    return bool(tail) and all(getattr(p, "ok", False) and getattr(p, "state_hash", None) for p in tail) and len({p.state_hash for p in tail}) == 1

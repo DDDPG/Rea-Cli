@@ -1,4 +1,3 @@
-"""Release archive contracts, using small fixtures instead of package builds."""
 import hashlib
 import importlib.util
 import io

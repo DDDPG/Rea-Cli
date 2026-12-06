@@ -1,4 +1,3 @@
-"""Checkout-only navigation and current provenance contracts (no remote requests)."""
 import hashlib
 import json
 from pathlib import Path
@@ -17,7 +16,7 @@ def test_local_markdown_file_targets_exist():
     missing = []
     for name in sorted(set(filter(None, names))):
         path = ROOT / name
-        if not path.exists():  # A staged removal can still be in the index.
+        if not path.exists():
             continue
         in_fence = False
         for line_number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):

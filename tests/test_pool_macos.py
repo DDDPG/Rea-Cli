@@ -1,4 +1,3 @@
-"""macOS worker contracts without launching REAPER or running codesign."""
 from pathlib import Path
 import subprocess
 import threading
@@ -81,7 +80,6 @@ def test_mac_full_resource_seed_preserves_nested_files_and_source_bundle(
     assert "custom_seed=1" in (worker / "reaper.ini").read_text()
     assert "wrong_seed" not in (worker / "reaper.ini").read_text()
     assert P.platform.resource_ready(worker)
-    # Config normalization must not modify the user's seed resource.
     assert (seed / "reaper.ini").read_text() == "[reaper]\ncustom_seed=1\n"
     (worker / "Effects" / "custom.jsfx").write_text("worker change")
     assert (seed / "Effects" / "custom.jsfx").read_text() == "desc:custom"
@@ -146,7 +144,6 @@ def test_mac_pool_uses_separate_resources_despite_environment_override(
     def run(project, script, **kwargs):
         resource = P.platform.resource_dir(kwargs["resource"])
         received.append((project, kwargs["reaper_bin"], resource))
-        # Both jobs must be checked out before either can return its worker.
         barrier.wait(timeout=5)
         return SimpleNamespace(reason_code="ok", project=project)
 

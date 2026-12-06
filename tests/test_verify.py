@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""tests/test_verify.py — P5 verify 层回归 (结构/音频/协议/停滞)
-
-venv python 运行; live 音频断言用自合成 wav。
-"""
 import sys
 from pathlib import Path
 import pytest
@@ -10,11 +6,11 @@ import pytest
 ROOT = Path(__file__).parent.parent
 
 
-from rac.rpp import parse  # noqa: E402
-from rac.rpp import patch  # noqa: E402
-from rac.verify import expect, expect_audio, proof_check, is_noop_sequence  # noqa: E402
-from rac.verify.expect import ExpectError  # noqa: E402
-from rac.verify.audio import AudioExpectError  # noqa: E402
+from rac.rpp import parse
+from rac.rpp import patch
+from rac.verify import expect, expect_audio, proof_check, is_noop_sequence
+from rac.verify.expect import ExpectError
+from rac.verify.audio import AudioExpectError
 
 passed = failed = skipped = 0
 
@@ -69,7 +65,6 @@ def t_audio():
 
 
 def t_audio_negative():
-    # 静音文件
     import struct
     import tempfile
     sr = 8000
@@ -133,18 +128,16 @@ def t_stagnation():
             self.state_hash = h
             self.ok = True
             self.state = {}
-    assert not is_noop_sequence([P("a"), P("a")])         # 不足 window
-    assert is_noop_sequence([P("a"), P("a"), P("a")])     # 连续 3 同
-    assert not is_noop_sequence([P("a"), P("a"), P("b")])  # 有变化
+    assert not is_noop_sequence([P("a"), P("a")])
+    assert is_noop_sequence([P("a"), P("a"), P("a")])
+    assert not is_noop_sequence([P("a"), P("a"), P("b")])
 
 
 def t_audio_harmonic():
-    # A strong harmonic must not hide the louder 440 Hz fundamental.
     expect_audio(FIX / "harmonic_440_880.wav").dominant_freq(440, tol=5)
 
 
 def t_audio_lufs():
-    # Synthetic reference fixtures anchor the approximate loudness checks.
     expect_audio(FIX / "noise_peak01_2s.wav").lufs(-30.9, tol=1.5)
     expect_audio(FIX / "sine440_1s.wav").lufs(-9.8, tol=1.0)
     try:
@@ -163,7 +156,6 @@ def t_dual_path_consistency():
 
 
 def _dual_path_consistency(tmp_path):
-    """Compare equivalent Lua and RPP edits to levels, names and markers."""
     import os
     if os.environ.get("RAC_TEST_LIVE") != "1":
         raise SkipTest("live tests opt in with RAC_TEST_LIVE=1")
@@ -209,8 +201,6 @@ def _dual_path_consistency(tmp_path):
     assert abs(float(ma.values[1]) - 12.5) < 1e-6
     assert abs(float(mb.values[1]) - 12.5) < 1e-6
 
-    # Round trips compare equal; changed fields must remain visible.
-    # 默认补全被容忍 (RENDER_CFG/METRONOME 等不进差异)
     from rac.verify.semantics import semantic_diff
     assert semantic_diff(doc_b, parse(doc_b.text())) == []
     assert semantic_diff(doc_a, parse(out_a)) == []
@@ -225,34 +215,27 @@ def _dual_path_consistency(tmp_path):
 
 
 def t_semantic_diff_10_cases():
-    """Semantic comparisons must distinguish intended changes from defaults."""
     from rac.verify.semantics import semantic_diff
     base = parse(FIX / "minimal_after_reaper_save.rpp")
 
-    # 正例1: 自比空
     assert semantic_diff(base, parse(base.text())) == []
-    # 正例2: 浮点容差 (0.501187 vs 0.5011870)
     d2 = parse(base.text())
     line = d2.tracks()[0].find_line("VOLPAN")
     line.values[0] = "0.5011870"
     line.dirty = True
     d2.touch()
     assert semantic_diff(base, d2) == []
-    # 正例3: 默认补全容忍 (minimal vs 补全版, RENDER_CFG/METRONOME 不报)
     d3 = semantic_diff(parse(FIX / "minimal.rpp"), base)
     assert all("RENDER_CFG" not in x and "METRONOME" not in x for x in d3)
-    # 负例1: 音量改
     n1 = parse(base.text())
     patch.set_track_volume(n1, n1.tracks()[0], 0.9)
     assert any("VOLPAN" in d for d in semantic_diff(base, n1))
-    # 负例2: marker 名改
     n2 = parse(base.text())
     m = n2.markers()[0]
     m.values[2] = "renamed"
     m.dirty = True
     n2.touch()
     assert any("MARKER" in d for d in semantic_diff(base, n2))
-    # 负例3: 加轨
     n3 = parse(base.text())
     from rac.rpp.parser import Element as _El
     newtr = _El(tag="TRACK", attrs=["{NEWGUID-0000-0000-0000-000000000000}"],
@@ -261,37 +244,30 @@ def t_semantic_diff_10_cases():
     n3.root.children.append(newtr)
     n3.touch()
     assert any("chunk" in d for d in semantic_diff(base, n3))
-    # 负例4: marker 位置改 (超出容差)
     n4 = parse(base.text())
     m4 = n4.markers()[0]
     m4.values[1] = "31.5"
     m4.dirty = True
     n4.touch()
     assert any("MARKER" in d for d in semantic_diff(base, n4))
-    # 负例5: tempo 改
     n5 = parse(base.text())
     t5 = n5.root.find_line("TEMPO")
     t5.values[0] = "128"
     t5.dirty = True
     n5.touch()
     assert any("TEMPO" in d for d in semantic_diff(base, n5))
-    # 正例4: 换行格式差异 (CRLF vs LF 同一内容)
     text_lf = base.text().replace("\r\n", "\n")
     assert semantic_diff(base, parse(text_lf)) == []
-    # 负例6: blob 行改 (base64 精确比对; 硬守卫: 替换必须命中)
     n6_text = base.text().replace("ZXZhdxgAAQ==", "ZXZhdxgAAQ==X", 1)
     assert "ZXZhdxgAAQ==X" in n6_text, "替换未命中 (fixture 漂移?)"
     assert semantic_diff(base, parse(n6_text)) != []
-    # Deleting opaque data must remain visible when defaults are tolerated.
     n7_text = "\n".join(l for l in base.text().splitlines()
                         if "ZXZhdxgAAQ==" not in l)
     assert "ZXZhdxgAAQ==" not in n7_text
     assert semantic_diff(base, parse(n7_text)) != [], "删除 blob 行被默认容忍吞掉"
-    # Root attribute changes must remain visible.
     n8_text = base.text().replace('"7.62/macOS-arm64"', '"7.99/macOS-arm64"', 1)
     assert '"7.99/macOS-arm64"' in n8_text
     assert any("root attrs" in d for d in semantic_diff(base, parse(n8_text)))
-    # GUID normalization can be disabled for strict identity comparisons.
     import re as _re
     n9_text = _re.sub(r"\{[0-9A-Fa-f-]+\}", "{AAAAAAAA-0000-0000-0000-000000000001}",
                       base.text(), count=1)

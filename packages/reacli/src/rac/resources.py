@@ -14,18 +14,15 @@ def read_text(name: str) -> str:
 
 
 def export_resources(destination: str | Path) -> Path:
-    destination = Path(destination).expanduser().resolve()
+    dest = Path(destination).expanduser().resolve()
     contents = {"entry.lua": asset("lua/entry.lua"), "minimal.rpp": asset("examples/minimal.rpp")}
-    contents.update(
-        {"stdlib/" + p.name: p for p in asset("lua/stdlib").iterdir() if p.is_file() and p.name.endswith(".lua")}
-    )
+    contents.update({"stdlib/" + p.name: p for p in asset("lua/stdlib").iterdir() if p.is_file() and p.name.endswith(".lua")})
     for name in contents:
-        candidate = destination / name
-        if candidate.exists() or candidate.is_symlink():
-            raise FileExistsError(f"Refusing to overwrite {candidate}")
-    for name, source in contents.items():
-        target = destination / name
+        if (cand := dest / name).exists() or cand.is_symlink():
+            raise FileExistsError(f"Refusing to overwrite {cand}")
+    for name, src in contents.items():
+        target = dest / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        with target.open("xb") as stream:
-            stream.write(source.read_bytes())
-    return destination
+        with target.open("xb") as s:
+            s.write(src.read_bytes())
+    return dest

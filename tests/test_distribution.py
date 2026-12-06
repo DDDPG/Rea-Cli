@@ -1,4 +1,3 @@
-"""Tests run against the installed package, including when installed from a wheel."""
 import importlib.metadata
 import json
 import subprocess

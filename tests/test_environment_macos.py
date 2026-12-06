@@ -1,5 +1,3 @@
-"""macOS environment diagnostics without launching REAPER or changing its files."""
-
 import importlib.resources
 import os
 import subprocess
@@ -21,7 +19,6 @@ MAC_REAPER = "/Applications/REAPER.app/Contents/MacOS/REAPER"
 
 @pytest.fixture(autouse=True)
 def mac_user_home(monkeypatch, tmp_path):
-    """Never let diagnostics depend on the developer's real REAPER preferences."""
     home = tmp_path / "home"
     native = home / "Library/Application Support/REAPER/reaper.ini"
     native.parent.mkdir(parents=True)

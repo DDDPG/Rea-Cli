@@ -1,4 +1,3 @@
-"""The supplemental Git knowledge must not become pip runtime payload."""
 from importlib.metadata import distribution
 from pathlib import PurePosixPath
 import pytest

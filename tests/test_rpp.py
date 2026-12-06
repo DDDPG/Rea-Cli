@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""tests/test_rpp.py — rac.rpp 回归套件 (纯标准库, 从 repo 根目录运行)
-
-覆盖: round-trip byte-exact / oracle 交叉 / patch 幂等与最小 diff /
-      单双引号 / schema 访问器
-"""
 import sys
 from pathlib import Path
 import pytest
@@ -11,9 +6,9 @@ import pytest
 ROOT = Path(__file__).parent.parent
 
 
-from rac.rpp import parse, emit  # noqa: E402
-from rac.rpp import patch, schema  # noqa: E402
-from rac.rpp.oracle import oracle_diff  # noqa: E402
+from rac.rpp import parse, emit
+from rac.rpp import patch, schema
+from rac.rpp.oracle import oracle_diff
 
 FIXTURES = ["minimal", "minimal_after_reaper_save", "missing_media", "caption_demo"]
 
@@ -34,12 +29,10 @@ def check(name, fn):
 def t_roundtrip():
     for name in FIXTURES:
         p = ROOT / "tests" / "fixtures" / f"{name}.rpp"
-        # Compare bytes; read_text would normalize CRLF and hide differences.
         assert emit(parse(p)).encode("utf-8") == p.read_bytes(), f"{name} not byte-exact"
 
 
 def t_crlf_preserved_when_dirty():
-    # Editing a CRLF project must preserve its line endings.
     p = ROOT / "tests" / "fixtures" / "minimal_after_reaper_save.rpp"
     assert p.read_bytes().count(b"\r\n") > 100, "fixture 应为 CRLF"
     doc = parse(p)
@@ -47,7 +40,6 @@ def t_crlf_preserved_when_dirty():
     out = emit(doc).encode("utf-8")
     assert out.count(b"\r\n") > 100, f"CRLF 丢失: {out.count(bytes([13,10]))}"
     assert b"\n" not in out.replace(b"\r\n", b""), "混入裸 LF"
-    # 语义重解析
     doc2 = parse(out.decode("utf-8"))
     assert doc2.tracks()[0].find_line("VOLPAN").values[0] == "0.25"
 
@@ -91,25 +83,19 @@ def test_semantic_diff_safety_limit(monkeypatch):
 
 def t_typed_validation():
     from rac.rpp.schema import validate_value, enum_check
-    # 类型拒绝 (阻断)
     assert validate_value("track", "VOLPAN", 1, "0.5") is None
     assert validate_value("track", "VOLPAN", 1, "abc") is not None
     assert validate_value("project", "MARKER", 1, "1") is None
     assert validate_value("project", "MARKER", 1, "1.5") is not None
-    # Accept common floating-point spellings: .5 / 1. / +1.
     assert validate_value("track", "VOLPAN", 1, ".5") is None
     assert validate_value("track", "VOLPAN", 1, "1.") is None
     assert validate_value("track", "VOLPAN", 1, "+1") is None
-    # Extracted enum descriptions are not an exhaustive validation contract.
-    assert validate_value("track", "BEAT", 1, "0") is None   # ReaperDoc 只记了 -1
-    assert validate_value("track", "PANMODE", 1, "0") is None  # 文档缺 0
-    # enum_check 警告通道: RECMODE 完整集内无警告, 越集有警告不阻断
+    assert validate_value("track", "BEAT", 1, "0") is None
+    assert validate_value("track", "PANMODE", 1, "0") is None
     assert enum_check("project", "RECMODE", 1, "1") is None
     assert enum_check("project", "RECMODE", 1, "7") is not None
     assert "warning" in enum_check("project", "RECMODE", 1, "7")
-    # 位标志形式不检查
     assert enum_check("project", "AUTOXFADE", 1, "999999") is None
-    # patch 层联动: 类型非法 raise; 枚举偏差不 raise
     doc = parse(ROOT / "tests" / "fixtures" / "minimal_after_reaper_save.rpp")
     try:
         patch.set_value(doc, doc.tracks()[0].find_line("VOLPAN"), 0, "xyz",
@@ -119,12 +105,11 @@ def t_typed_validation():
     else:
         raise AssertionError("非法 float 未被拦截")
     patch.set_value(doc, doc.tracks()[0].find_line("VOLPAN"), 1, "0",
-                    section="track")  # 文档有 0, 无警告
+                    section="track")
     assert enum_check("track", "VOLPAN", 2, "0") is None
 
 
 def t_raw_close_kept_when_only_children_dirty():
-    # Preserve the parent closing line when only a child is dirty.
     text = '<REAPER_PROJECT 0.1 "7.0" 0\n  <TRACK {A}\n    NAME x\n  >   \n>\n'
     doc = parse(text)
     track = doc.tracks()[0]
@@ -158,7 +143,6 @@ def t_patch_idempotent_and_minimal_diff():
             if l[0] in "+-" and not l.startswith(("+++", "---"))]
     assert not any("REAPER_PROJECT" in l for l in diff), f"根行被改: {diff}"
     assert any("VOLPAN" in l for l in diff), f"VOLPAN 未改: {diff}"
-    # 重解析验证语义
     doc2 = parse(out1)
     assert doc2.tracks()[0].find_line("VOLPAN").values[0] == "0.25"
 
@@ -197,7 +181,6 @@ def t_unknown_preserved():
 
 
 def t_single_quote_value_write():
-    # Values containing single quotes still need valid double-quoted serialization.
     doc = parse(ROOT / "tests" / "fixtures" / "minimal_after_reaper_save.rpp")
     patch.set_track_name(doc, doc.tracks()[0], "it's mine")
     out = emit(doc)
@@ -214,7 +197,6 @@ def t_trailing_content_preserved():
 
 
 def t_blank_lines_preserved():
-    # cursor M2: 空行必须进树保真
     text = '<REAPER_PROJECT 0.1 "7.0" 0\n  TEMPO 120 4 4 0\n\n  <TRACK {A}\n\n    NAME x\n  >\n>\n'
     doc = parse(text)
     doc.touch()

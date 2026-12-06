@@ -188,7 +188,7 @@
       "comparison": "identical at import",
       "sha256": "b2c74e382efa0fc7a86bdf13d3629796848ea39c691f244c506eb4ffd693c9fc",
       "canonical_at_import": "src/rac/data/lua/entry.lua",
-      "current_sha256": "0e379fc42142fd625d7ecd520594a944f61e804bc182d64db17a263125ff99f3"
+      "current_sha256": "ad6d92575980bfbf92310f62ff5cc031a18614294e06d9b45ee85046b3898412"
     },
     {
       "source": "lua/stdlib/env.lua",
@@ -196,7 +196,7 @@
       "comparison": "identical at import",
       "sha256": "e0fd4c6100eeef98a2454f355b4e57a10c0517aa900f1468df693298a66bc387",
       "canonical_at_import": "src/rac/data/lua/stdlib/env.lua",
-      "current_sha256": "a83e5c2c2f75fbba086e0e39ae6332009e8aad23c1f877d8edc08c010c9fbaa4"
+      "current_sha256": "e0184b2f7fffb16531bbf77488431c396a89a956c0d73f9ac9347944eb846627"
     },
     {
       "source": "lua/stdlib/fx.lua",
@@ -204,7 +204,7 @@
       "comparison": "identical at import",
       "sha256": "3428714f105513042b0a99e992cdc30c86f3420b6e1558a43eee3f9dbbc0e1e6",
       "canonical_at_import": "src/rac/data/lua/stdlib/fx.lua",
-      "current_sha256": "74fffe7c23ddc999dbf4de3088436cf3a678072b0c746387271d466868ab2e9b"
+      "current_sha256": "58cca03303f73407f21fd4ef790d5339939c6a9356a860ba5fdeb9e3f17b5802"
     },
     {
       "source": "lua/stdlib/item.lua",
@@ -212,7 +212,7 @@
       "comparison": "identical at import",
       "sha256": "40fc14d339cdf0188c5f1876b173efe4baf9d64781e905c33321616fc8c69817",
       "canonical_at_import": "src/rac/data/lua/stdlib/item.lua",
-      "current_sha256": "b006d31203b596160d4c01e3bc1e0ab245772717c49867b08fb08ee72682b356"
+      "current_sha256": "035016231421ad6ec2142a01d85c28bd00d3bb228cdb02a162c770740c0bb508"
     },
     {
       "source": "lua/stdlib/marker.lua",
@@ -220,7 +220,7 @@
       "comparison": "identical at import",
       "sha256": "618a7c8206e59ecf9a6723aaab60e4adfb3b6af5d2e2b9396f49de67081a4c4c",
       "canonical_at_import": "src/rac/data/lua/stdlib/marker.lua",
-      "current_sha256": "95e9fbf18fb0f0851f10322ef18cd49910bf4e402f20f8bde8e00f7c46dbee0a"
+      "current_sha256": "aaebe0dfdaf7158527fb02db3c13ce9fa2dcac17f444d377ba6e59427d302f2f"
     },
     {
       "source": "lua/stdlib/midi.lua",
@@ -228,7 +228,7 @@
       "comparison": "identical at import",
       "sha256": "481b403c3e42927e657029db989bfe1b2d58e0ef236fb4f38104a1cc45ad99d4",
       "canonical_at_import": "src/rac/data/lua/stdlib/midi.lua",
-      "current_sha256": "ec329136921c2f39d4d18a13c27a4161bcf1a475198623c0cbca90cb25e3b1a5"
+      "current_sha256": "7f0f5cd10956aa1ffc08e43f917661a7279aeed9524d26422000ee9205571205"
     },
     {
       "source": "lua/stdlib/project.lua",
@@ -236,7 +236,7 @@
       "comparison": "identical at import",
       "sha256": "481ac6c01d3a0ed83de580ad84221efcfbb6343c6c0025add4d26cd076628748",
       "canonical_at_import": "src/rac/data/lua/stdlib/project.lua",
-      "current_sha256": "86b6135fa84bb450da8b99177f2b40b4bf7c960c066d4172fc5ebebdb74d1e19"
+      "current_sha256": "718069cdfb16f5d8a2739fa82f4e4ddbcc70c96073d8de4fa5921119b51b3e50"
     },
     {
       "source": "lua/stdlib/render.lua",
@@ -244,7 +244,7 @@
       "comparison": "identical at import",
       "sha256": "08d6070d50cbe12469555166790f08c14c9c79cf28eb480c0e02271d0517ce80",
       "canonical_at_import": "src/rac/data/lua/stdlib/render.lua",
-      "current_sha256": "e260c62193e39ce708c94ea981f9d1687339a5133edf5ad10b577bba6d5c0996"
+      "current_sha256": "e7337ff6d05ba9ed5b9769bb37ce4f890cb34d2cd761966c4806b97f5b149f2e"
     },
     {
       "source": "lua/stdlib/routing.lua",
@@ -252,7 +252,7 @@
       "comparison": "identical at import",
       "sha256": "30abee34052731c6661de085d51f5daabaf82d2068e533f7df2881f7b1c916f7",
       "canonical_at_import": "src/rac/data/lua/stdlib/routing.lua",
-      "current_sha256": "a87d8588c45a382d15acb741fc460a816f9865f896073f4fc03279073f1a0e7d"
+      "current_sha256": "8f3f8645c8caa5a69e62cbea0c08cb01dc99839128088188c0772be763c29c78"
     },
     {
       "source": "lua/stdlib/snapshot.lua",
@@ -260,7 +260,7 @@
       "comparison": "identical at import",
       "sha256": "cf3cb782e36ed2c437cb1b7b3c6a9edf0b680964fae2a9974544281239b4241f",
       "canonical_at_import": "src/rac/data/lua/stdlib/snapshot.lua",
-      "current_sha256": "f59084f18ed8c9d08e7d768e93c1862c89388a603b2e3345380618dee5ca29ec"
+      "current_sha256": "a0997ea839cd880f90ebd28ab997a6da99e980c6abd75473a743b7e3b1ca31ef"
     },
     {
       "source": "lua/stdlib/take.lua",
@@ -268,7 +268,7 @@
       "comparison": "identical at import",
       "sha256": "b174c85950a837e822a00e596925e7dc5ea262bf4ad52d19cc276db7e78995ea",
       "canonical_at_import": "src/rac/data/lua/stdlib/take.lua",
-      "current_sha256": "8cffce52fe4d91568659514f40d421b904ee4b1e8ecd2453ad685ff77fc92866"
+      "current_sha256": "8da93f61452535718304dc22a62b65693b1613a2873ad7d15916fe0a998edc10"
     },
     {
       "source": "lua/stdlib/track.lua",
@@ -276,7 +276,7 @@
       "comparison": "identical at import",
       "sha256": "c1f0d7ccfe35a5a83dc4acb346b564046d4052dbb5a71a31a2bb4edb3614b38d",
       "canonical_at_import": "src/rac/data/lua/stdlib/track.lua",
-      "current_sha256": "a042239f331bd30168d7874a2bced372d4887f17baca41753941b318929236ac"
+      "current_sha256": "a5bd6351dab80967da93d386a013772ceeb1386a80872df96c677048acbb49ea"
     }
   ],
   "not_imported": [
@@ -311,7 +311,7 @@
     },
     {
       "destination": "reference/lua/examples/inspect_project.body.lua",
-      "destination_sha256": "74fb284ee7ebdd5c38a9b03369ddc2b66aa486169c14328d5c7aac88b3b290c4",
+      "destination_sha256": "62bfe1033d0fa242baba837a3e659eb2e1e7eb3295f70a94c1f2e8a77a9da609",
       "description": "Standalone-repository read-only project inspector body"
     },
     {
