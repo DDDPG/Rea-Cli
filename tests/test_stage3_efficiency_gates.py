@@ -225,9 +225,12 @@ def test_s3_g06_dev_trajectory_reflection_gates(tmp_path: Path) -> None:
     if os.environ.get("RAC_TEST_LIVE") == "1":
         composed_rpp = tmp_path / "from_scratch/project.rpp"
         rc_run, out_run = _cli("run", "--ops", '[{"op":"track.create","args":[0,"PanLeft"]},{"op":"track.set_pan","args":[0,-0.5]}]', "--save-as", str(composed_rpp))
+        helper_lua = tmp_path / "helper.lua"
+        helper_lua.write_text('function set_pan_helper(idx, p)\n  local tr = reaper.GetTrack(0, idx)\n  reaper.SetMediaTrackInfo_Value(tr, "D_PAN", p)\n  return reaper.GetMediaTrackInfo_Value(tr, "D_PAN")\nend\n', encoding="utf-8")
+        rc_inc, out_inc = _cli("run", "--include", str(helper_lua), "--code", "reaper.InsertTrackAtIndex(0, true); RUN.result = { pan = set_pan_helper(0, 0.25) }")
         _gate(
             "S3-G06C",
-            rc_run == 0 and out_run["ok"] and composed_rpp.is_file() and parse(composed_rpp).project.tracks[0].pan == pytest.approx(-0.5),
-            f"Project-less 'reacli run --ops' composition failed: rc={rc_run} out={out_run}",
-            "Allow omitting --project in 'reacli run' by seeding from bundled examples/minimal.rpp.",
+            rc_run == 0 and out_run["ok"] and composed_rpp.is_file() and parse(composed_rpp).project.tracks[0].pan == pytest.approx(-0.5) and rc_inc == 0 and out_inc["ok"] and out_inc["result"]["pan"] == pytest.approx(0.25),
+            f"Project-less or --include 'reacli run' failed: ops=({rc_run},{out_run}) inc=({rc_inc},{out_inc})",
+            "Allow omitting --project and loading helper Lua files via --include in 'reacli run'.",
         )

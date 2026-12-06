@@ -106,7 +106,7 @@ def cmd_exec(args):
 def cmd_run(args):
     from rac.luagen import BODY_PAT, generate, validate; from rac.resources import read_text; from rac.runner import run
     p = argparse.ArgumentParser(prog="reacli run")
-    for fl, kw in (("--project", {}), ("--code", {}), ("--body", {}), ("--ops", {}), ("--script", {}), ("--save-as", {}), ("--render", {}), ("--srate", {"type": int, "default": 48000}), ("--channels", {"type": int, "default": 2}), ("--timeout", {"type": float, "default": 60}), ("--reaper-bin", {}), ("--resource", {}), ("--run-root", {})): p.add_argument(fl, **kw)
+    for fl, kw in (("--project", {}), ("--include", {"action": "append", "default": []}), ("--code", {}), ("--body", {}), ("--ops", {}), ("--script", {}), ("--save-as", {}), ("--render", {}), ("--srate", {"type": int, "default": 48000}), ("--channels", {"type": int, "default": 2}), ("--timeout", {"type": float, "default": 60}), ("--reaper-bin", {}), ("--resource", {}), ("--run-root", {})): p.add_argument(fl, **kw)
     a = p.parse_args(args)
     if sum(x is not None for x in (a.code, a.body, a.ops, a.script)) != 1: raise ValueError("Supply exactly one of --code, --body, --ops, or --script")
     with tempfile.TemporaryDirectory(prefix="reacli_run_") as tmp:
@@ -115,8 +115,8 @@ def cmd_run(args):
         if a.script: scr = Path(a.script).expanduser().resolve(); validate(scr, allow_defer=False)
         elif a.ops: scr = generate({"ops": json.loads(a.ops)}, tdir / "gen.lua")
         else:
-            raw = Path(a.body).expanduser().read_text(encoding="utf-8") if a.body else a.code
-            wrapped = raw if re.search(r"local\s+function\s+body\s*\(", raw) else f"local function body()\n{raw}\nend"
+            inc = "\n".join(Path(f).expanduser().read_text(encoding="utf-8") for f in a.include); raw = Path(a.body).expanduser().read_text(encoding="utf-8") if a.body else a.code
+            wrapped = (inc + "\n" if inc else "") + (raw if re.search(r"local\s+function\s+body\s*\(", raw) else f"local function body()\n{raw}\nend")
             txt, cnt = BODY_PAT.subn(lambda _: wrapped.rstrip(), read_text("lua/entry.lua"))
             if cnt != 1: raise RuntimeError("entry.lua body boundary missing")
             scr = tdir / "composed.lua"; scr.write_text(txt, encoding="utf-8"); validate(scr, allow_defer=False)

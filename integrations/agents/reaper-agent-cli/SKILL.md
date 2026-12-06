@@ -14,8 +14,8 @@ description: Operate local REAPER through the ReaCli CLI toolkit. Use for RPP ed
   `python3 TOOL rac knowledge api CountTracks InsertTrackAtIndex AddProjectMarker --compact`
   `python3 TOOL rac knowledge rpp MUTESOLO` | `python3 TOOL rac knowledge search envelope`
 - **Static Lua preflight (<20 ms, syntax + 855 APIs + arity):** `python3 TOOL check answer.lua [--headless]`
-- **One-step headless REAPER run + save + render (`--project` optional; omit to start from blank `minimal.rpp`):**
-  `python3 TOOL run [--project input.rpp] --code 'RUN.result={tempo=reaper.Master_GetTempo()}' [--save-as output/project.rpp] [--render output/out.wav --srate 48000 --channels 2]`
+- **One-step headless REAPER run + save + render (`--project` optional, defaults to `minimal.rpp`; `--include FILE.lua` loads helper/authored Lua before `--code`):**
+  `python3 TOOL run [--project input.rpp] [--include answer.lua] --code 'RUN.result={tempo=reaper.Master_GetTempo()}' [--save-as output/project.rpp] [--render output/out.wav --srate 48000 --channels 2]`
   Or ops: `python3 TOOL run --ops '[{"op":"track.create","args":[0,"L"]},{"op":"track.set_pan","args":[0,-0.5]}]' --save-as output/project.rpp`
 - **Verify WAV offline:** `python3 TOOL rac verify audio output/out.wav duration=2.0 tol=0.1 not_silent no_clipping`
 
