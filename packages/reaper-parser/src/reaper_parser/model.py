@@ -1,46 +1,62 @@
-"""Views reference their owning document. Ranges use node identity, never copied trees."""
-
 from __future__ import annotations
+
 from dataclasses import dataclass
+import math
 from typing import Any
-from .parser import Document, Element, Line
+from .parser import Document, Element, Line, _validate_identifier
 from . import schema
+
+_TAKE_ALLOWED_TOKENS = {
+    "NAME",
+    "VOLPAN",
+    "SOFFS",
+    "PLAYRATE",
+    "CHANMODE",
+    "GUID",
+    "TKM",
+    "SM",
+    "TMINFO",
+    "TM",
+}
+
+
+def _ensure_nonneg_index(index: int) -> int:
+    if isinstance(index, bool) or not isinstance(index, int):
+        raise TypeError(f"Field index must be int, got {type(index).__name__}")
+    if index < 0:
+        raise IndexError(index)
+    return index
 
 
 @dataclass(frozen=True)
 class FieldValue:
     token: str
-    index: int  # 1-based, matching the specification
+    index: int
     raw: str
     metadata: dict | None
     location: str
 
     @property
     def semantic_status(self):
-        return (
-            self.metadata.get("semantic_status", "unknown")
-            if self.metadata
-            else "unknown"
-        )
+        return self.metadata.get("semantic_status", "unknown") if self.metadata else "unknown"
 
     @property
     def value(self) -> Any:
-        if self.semantic_status == "unknown":
+        if self.semantic_status == "unknown" or not self.metadata:
             return self.raw
         kind = (self.metadata.get("type") or "").lower()
         if "float" in kind:
-            return float(self.raw)
+            parsed = float(self.raw)
+            if not math.isfinite(parsed):
+                raise ValueError(f"Non-finite float value in {self.location}[{self.index}]: {self.raw!r}")
+            return parsed
         if "int" in kind:
-            return int(self.raw)
+            return int(self.raw, 10)
         return self.raw
 
     @property
     def write_status(self):
-        return (
-            self.metadata.get("write_status", "unverified")
-            if self.metadata
-            else "unverified"
-        )
+        return self.metadata.get("write_status", "unverified") if self.metadata else "unverified"
 
 
 def _identity_index(nodes, target):
@@ -53,9 +69,7 @@ def _identity_index(nodes, target):
 class View:
     context = "project"
 
-    def __init__(
-        self, document: Document, node: Element, start=None, stop=None, *, ranged=False
-    ):
+    def __init__(self, document: Document, node: Element, start=None, stop=None, *, ranged=False):
         self.document = document
         self.node = node
         self._start = start
@@ -65,11 +79,7 @@ class View:
     def _bounds(self):
         children = self.node.children
         a = _identity_index(children, self._start) if self._start is not None else 0
-        b = (
-            _identity_index(children, self._stop)
-            if self._stop is not None
-            else len(children)
-        )
+        b = _identity_index(children, self._stop) if self._stop is not None else len(children)
         return a, b
 
     @property
@@ -84,16 +94,14 @@ class View:
         return [c for c in self.children if isinstance(c, Element) and c.tag == key]
 
     def raw(self, key, index=0, default=None):
+        _ensure_nonneg_index(index)
         rows = self._lines(key)
-        return (
-            rows[0].values[index] if rows and len(rows[0].values) > index else default
-        )
+        return rows[0].values[index] if rows and len(rows[0].values) > index else default
 
     def _meta(self, key, index):
         return schema.field_meta(self.context, key, index)
 
     def fields(self):
-        """Enumerate every direct field, including unknown values and repeated rows."""
         if not self._ranged:
             for i, value in enumerate(self.node.attrs, 1):
                 yield FieldValue(
@@ -114,13 +122,27 @@ class View:
                         f"{self.context}/{c.key}/{row}",
                     )
 
+    def _insert_line(self, key: str, values: list[str]) -> Line:
+        _validate_identifier(key, "line key")
+        a, b = self._bounds()
+        insert = b
+        for i in range(a, b):
+            c = self.node.children[i]
+            if (isinstance(c, Line) and c.key == "WAK") or (isinstance(c, Element) and c.tag == "SOURCE"):
+                insert = i
+                break
+        indent = self.node.raw_open[: len(self.node.raw_open) - len(self.node.raw_open.lstrip())] + "  "
+        line = Line(key, values, indent + key, dirty=True)
+        self.node.children.insert(insert, line)
+        self.document.touch()
+        return line
+
     def set_raw(self, key, index, value):
-        """Low-level patch. No semantic validation claim; does not fabricate missing slots."""
-        if index < 0:
-            raise IndexError(index)
+        _validate_identifier(key, "line key")
+        _ensure_nonneg_index(index)
         text = str(value)
-        if "\n" in text or "\r" in text:
-            raise ValueError("Use a text chunk for multiline values")
+        if "\n" in text or "\r" in text or "\x00" in text:
+            raise ValueError("Use a text chunk for multiline values and omit NUL bytes")
         rows = self._lines(key)
         if rows:
             line = rows[0]
@@ -135,41 +157,23 @@ class View:
         else:
             if index != 0:
                 raise ValueError("Cannot invent preceding fields")
-            # Insert inside the owning range, before FX WAK and before take SOURCE.
-            a, b = self._bounds()
-            insert = b
-            for i in range(a, b):
-                c = self.node.children[i]
-                if (isinstance(c, Line) and c.key == "WAK") or (
-                    isinstance(c, Element) and c.tag == "SOURCE"
-                ):
-                    insert = i
-                    break
-            indent = (
-                self.node.raw_open[
-                    : len(self.node.raw_open) - len(self.node.raw_open.lstrip())
-                ]
-                + "  "
-            )
-            line = Line(key, [text], indent + key, dirty=True)
-            self.node.children.insert(insert, line)
+            self._insert_line(key, [text])
+            return
         line.dirty = True
         self.document.touch()
 
     def set_field(self, key, index, value):
-        """Typed edit: spec field indexes are 1-based; unverified writes are rejected."""
+        if isinstance(index, bool) or not isinstance(index, int) or index < 1:
+            raise IndexError(index)
         meta = self._meta(key, index)
         if not meta or meta.get("write_status") != "verified":
-            raise ValueError(
-                f"No verified write contract for {self.context}/{key}[{index}]"
-            )
+            raise ValueError(f"No verified write contract for {self.context}/{key}[{index}]")
         err = schema.validate_value(self.context, key, index, str(value))
         if err:
             raise ValueError(err)
         self.set_raw(key, index - 1, value)
 
     def remove(self):
-        """Remove a range from its actual parent; document-scoped root removal is invalid."""
         if not self._ranged:
             raise ValueError("Only a range can be removed using this method")
         a, b = self._bounds()
@@ -225,7 +229,10 @@ class Track(View):
 
     @volume.setter
     def volume(self, value):
-        self.set_raw("VOLPAN", 0, value)
+        if not self._lines("VOLPAN"):
+            self._insert_line("VOLPAN", [str(value), "0", "-1", "-1", "1"])
+        else:
+            self.set_raw("VOLPAN", 0, value)
 
     @property
     def pan(self):
@@ -233,7 +240,10 @@ class Track(View):
 
     @pan.setter
     def pan(self, value):
-        self.set_raw("VOLPAN", 1, value)
+        if not self._lines("VOLPAN"):
+            self._insert_line("VOLPAN", ["1", str(value), "-1", "-1", "1"])
+        else:
+            self.set_raw("VOLPAN", 1, value)
 
     @property
     def muted(self):
@@ -241,7 +251,11 @@ class Track(View):
 
     @muted.setter
     def muted(self, value):
-        self.set_raw("MUTESOLO", 0, int(value))
+        flag = str(int(bool(value)))
+        if not self._lines("MUTESOLO"):
+            self._insert_line("MUTESOLO", [flag, "0", "0"])
+        else:
+            self.set_raw("MUTESOLO", 0, flag)
 
     @property
     def items(self):
@@ -296,7 +310,6 @@ class Item(View):
     @property
     def takes(self):
         markers = [c for c in self.children if isinstance(c, Line) and c.key == "TAKE"]
-        # The first take has no delimiter and shares the ITEM prefix. Filter its fields below.
         starts = [None] + markers
         stops = markers + [None]
         return [
@@ -313,28 +326,19 @@ class Take(View):
         self.first = first
 
     def remove(self):
-        raise ValueError(
-            "Take removal requires a host operation; implicit item fields must be preserved"
-        )
+        raise ValueError("Take removal requires a host operation; implicit item fields must be preserved")
 
     def _meta(self, key, index):
-        return schema.field_meta("item" if self.first else "take", key, index)
+        if self.first:
+            return schema.field_meta("item", key, index)
+        found = schema.field_meta("take", key, index)
+        if found is None and key in _TAKE_ALLOWED_TOKENS:
+            return schema.field_meta("item", key, index)
+        return found
 
     def fields(self):
-        allowed = {
-            "NAME",
-            "VOLPAN",
-            "SOFFS",
-            "PLAYRATE",
-            "CHANMODE",
-            "GUID",
-            "TKM",
-            "SM",
-            "TMINFO",
-            "TM",
-        }
         for value in super().fields():
-            if not self.first or value.token in allowed:
+            if not self.first or value.token in _TAKE_ALLOWED_TOKENS:
                 yield value
 
     @property
@@ -374,20 +378,12 @@ class FXChain(View):
 
     def get_fxs(self):
         children = self.children
-        starts = [
-            i
-            for i, c in enumerate(children)
-            if isinstance(c, Line) and c.key == "BYPASS"
-        ]
+        starts = [i for i, c in enumerate(children) if isinstance(c, Line) and c.key == "BYPASS"]
         result = []
         for offset, start in enumerate(starts):
             limit = starts[offset + 1] if offset + 1 < len(starts) else len(children)
             end = next(
-                (
-                    i + 1
-                    for i in range(start, limit)
-                    if isinstance(children[i], Line) and children[i].key == "WAK"
-                ),
+                (i + 1 for i in range(start, limit) if isinstance(children[i], Line) and children[i].key == "WAK"),
                 limit,
             )
             result.append(
@@ -416,11 +412,7 @@ class FX(View):
     @property
     def plugin(self):
         return next(
-            (
-                c
-                for c in self.children
-                if isinstance(c, Element) and c.tag not in {"PARMENV", "PROGRAMENV"}
-            ),
+            (c for c in self.children if isinstance(c, Element) and c.tag not in {"PARMENV", "PROGRAMENV"}),
             None,
         )
 
@@ -438,7 +430,11 @@ class FX(View):
 
     @bypass_state.setter
     def bypass_state(self, value):
-        self.set_raw("BYPASS", 0, int(value))
+        flag = str(int(bool(value)))
+        if not self._lines("BYPASS"):
+            self._insert_line("BYPASS", [flag, "0", "0"])
+        else:
+            self.set_raw("BYPASS", 0, flag)
 
 
 class Envelope(View):
@@ -447,10 +443,7 @@ class Envelope(View):
     @property
     def points(self):
         return [
-            [
-                FieldValue("PT", i, v, self._meta("PT", i), self.node.tag)
-                for i, v in enumerate(line.values, 1)
-            ]
+            [FieldValue("PT", i, v, self._meta("PT", i), self.node.tag) for i, v in enumerate(line.values, 1)]
             for line in self._lines("PT")
         ]
 
@@ -474,20 +467,12 @@ class Source(View):
 class MidiSource(Source):
     @property
     def events(self):
-        return [
-            c
-            for c in self.children
-            if isinstance(c, Line) and c.key in {"E", "e", "Em", "em"}
-        ]
+        return [c for c in self.children if isinstance(c, Line) and c.key in {"E", "e", "Em", "em"}]
 
     @property
     def sysex(self):
-        return [
-            c for c in self.children if isinstance(c, Element) and c.tag in {"X", "x"}
-        ]
+        return [c for c in self.children if isinstance(c, Element) and c.tag in {"X", "x"}]
 
 
 def source_view(document, node):
-    return (MidiSource if node.attrs and node.attrs[0] == "MIDI" else Source)(
-        document, node
-    )
+    return (MidiSource if node.attrs and node.attrs[0] == "MIDI" else Source)(document, node)

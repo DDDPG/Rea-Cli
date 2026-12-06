@@ -1,5 +1,3 @@
-"""Lossless RPP documents, native tokenization and explicit dirty emission."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -15,16 +13,19 @@ MAX_RPP_LINES = 1_000_000
 MAX_RPP_NESTING = 256
 
 
-# ---------------------------------------------------------------------------
-# 行分词 (key + values; values 为语义值, 引号已剥)
-# ---------------------------------------------------------------------------
+def _validate_identifier(token: str, kind: str) -> str:
+    if not isinstance(token, str) or not token:
+        raise ValueError(f"RPP {kind} must be a non-empty string")
+    if any(ch in token for ch in " \t\r\n\x00") or token[0] in "<>\"'`":
+        raise ValueError(f"Invalid RPP {kind}: {token!r}")
+    return token
 
 
 def tokenize(text: str) -> list[str]:
-    """REAPER/WDL tokens: three delimiters, literal backslashes (not C escapes)."""
     tokens = []
     i = 0
-    while i < len(text):
+    n = len(text)
+    while i < n:
         if text[i] in " \t":
             i += 1
             continue
@@ -33,11 +34,13 @@ def tokenize(text: str) -> list[str]:
             end = text.find(delimiter, i + 1)
             if end < 0:
                 raise RPPParseError(f"unterminated quote in line: {text!r}")
+            if end + 1 < n and text[end + 1] not in " \t":
+                raise RPPParseError(f"adjacent characters after closing quote in line: {text!r}")
             tokens.append(text[i + 1 : end])
             i = end + 1
         else:
             end = i
-            while end < len(text) and text[end] not in " \t":
+            while end < n and text[end] not in " \t":
                 end += 1
             tokens.append(text[i:end])
             i = end
@@ -45,7 +48,10 @@ def tokenize(text: str) -> list[str]:
 
 
 def quote_value(v: str) -> str:
-    """Choose an unused native quote delimiter rather than inventing escape syntax."""
+    if not isinstance(v, str):
+        v = str(v)
+    if "\x00" in v:
+        raise ValueError("NUL byte is invalid in RPP token value")
     if "\n" in v or "\r" in v:
         raise ValueError("Multiline value requires a text chunk")
     if v and not any(c in " \t\"'`" for c in v):
@@ -55,46 +61,37 @@ def quote_value(v: str) -> str:
             return delimiter + v + delimiter
     if v and v[0] not in "\"'`" and not any(c in " \t" for c in v):
         return v
-    raise ValueError(
-        "Value contains every REAPER quote delimiter; cannot emit losslessly"
-    )
-
-
-# ---------------------------------------------------------------------------
-# 节点模型
-# ---------------------------------------------------------------------------
+    raise ValueError("Value contains every REAPER quote delimiter; cannot emit losslessly")
 
 
 @dataclass
 class Line:
-    """键值行或裸数据行 (如 base64)。key 为首 token; 裸数据行 values 为空。"""
-
     key: str
     values: list[str]
-    raw: str  # 原始完整行 (含缩进)
+    raw: str
     dirty: bool = False
     _eol: str | None = field(default=None, repr=False)
 
     def serialize(self) -> str:
         indent = self.raw[: len(self.raw) - len(self.raw.lstrip())]
+        if not self.key and not self.values:
+            return indent
+        _validate_identifier(self.key, "line key")
         parts = [self.key] + [quote_value(v) for v in self.values]
         return indent + " ".join(parts)
 
 
 @dataclass
 class Element:
-    """chunk: <TAG attrs... children... >"""
-
     tag: str
     attrs: list[str]
     children: list[Element | Line] = field(default_factory=list)
-    raw_open: str = ""  # 原始开块行 (含缩进与 <)
-    raw_close: str | None = None  # 原始闭块行 (保真回放; dirty 时重排)
+    raw_open: str = ""
+    raw_close: str | None = None
     dirty: bool = False
     _open_eol: str | None = field(default=None, repr=False)
     _close_eol: str | None = field(default=None, repr=False)
 
-    # --- 查询 ---
     def find_chunks(self, tag: str) -> list[Element]:
         return [c for c in self.children if isinstance(c, Element) and c.tag == tag]
 
@@ -115,14 +112,10 @@ class Element:
                 yield from c.iter_chunks(tag)
 
     def serialize(self) -> list[str]:
-        # dirty 只意味着"重排我的开块行" (tag/attrs 变化); 子节点变化不需要置父脏
         indent = self.raw_open[: len(self.raw_open) - len(self.raw_open.lstrip())]
         if self.dirty or not self.raw_open:
-            open_line = (
-                indent
-                + "<"
-                + " ".join([self.tag] + [quote_value(a) for a in self.attrs])
-            )
+            _validate_identifier(self.tag, "chunk tag")
+            open_line = indent + "<" + " ".join([self.tag] + [quote_value(a) for a in self.attrs])
         else:
             open_line = self.raw_open
         out = [open_line]
@@ -143,10 +136,9 @@ class Document:
     root: Element
     _original_text: str
     _dirty: bool = False
-    _newline: str = "\n"  # 文档换行风格 (REAPER 写 CRLF, 实证)
-    _trailing: list[str] = field(default_factory=list)  # 根块闭合后的尾部行
-    _trailing_newline: bool = True  # 原文末尾是否有换行
-
+    _newline: str = "\n"
+    _trailing: list[str] = field(default_factory=list)
+    _trailing_newline: bool = True
     source_path: Path | None = None
     _bom: str = ""
     _tail_raw: str = ""
@@ -158,7 +150,7 @@ class Document:
         return Project(self, self.root)
 
     def save(self, path: str | Path, *, overwrite: bool = False) -> Path:
-        target = Path(path)
+        target = Path(path).expanduser()
         with target.open("wb" if overwrite else "xb") as f:
             f.write(self.text().encode("utf-8", errors="surrogateescape"))
         return target
@@ -171,24 +163,17 @@ class Document:
             return self._newline if value is None else value
 
         def walk(node):
-            opening = (
-                node.serialize()[0]
-                if node.dirty or not node.raw_open
-                else node.raw_open
-            )
+            opening = node.serialize()[0] if node.dirty or not node.raw_open else node.raw_open
             yield opening + eol(node._open_eol)
             for child in node.children:
                 if isinstance(child, Element):
                     yield from walk(child)
                 else:
-                    yield (child.serialize() if child.dirty else child.raw) + eol(
-                        child._eol
-                    )
+                    yield (child.serialize() if child.dirty else child.raw) + eol(child._eol)
             close = (
                 node.raw_close
                 if node.raw_close is not None and not node.dirty
-                else node.raw_open[: len(node.raw_open) - len(node.raw_open.lstrip())]
-                + ">"
+                else node.raw_open[: len(node.raw_open) - len(node.raw_open.lstrip())] + ">"
             )
             yield close + eol(node._close_eol)
 
@@ -204,49 +189,42 @@ class Document:
         self._dirty = True
 
 
-# ---------------------------------------------------------------------------
-# 解析
-# ---------------------------------------------------------------------------
+def _read_source(source: str | Path) -> tuple[str, Path | None]:
+    if isinstance(source, Path):
+        path = source.expanduser()
+        if path.stat().st_size > MAX_RPP_BYTES:
+            raise RPPParseError(f"RPP input exceeds the {MAX_RPP_BYTES} byte safety limit")
+        return path.read_bytes().decode("utf-8", errors="surrogateescape"), path
+    if not isinstance(source, str):
+        raise TypeError(f"Expected str or Path, got {type(source).__name__}")
+    if "\n" not in source and "\r" not in source and not source.lstrip("\ufeff \t").startswith("<"):
+        candidate = Path(source).expanduser()
+        try:
+            exists = candidate.is_file()
+        except OSError:
+            exists = False
+        if exists:
+            if candidate.stat().st_size > MAX_RPP_BYTES:
+                raise RPPParseError(f"RPP input exceeds the {MAX_RPP_BYTES} byte safety limit")
+            return candidate.read_bytes().decode("utf-8", errors="surrogateescape"), candidate
+        if ("/" in source or "\\" in source or source.lower().endswith((".rpp", ".rpp-bak"))) and len(source) <= 4096:
+            candidate.stat()
+    if len(source.encode("utf-8", errors="surrogateescape")) > MAX_RPP_BYTES:
+        raise RPPParseError(f"RPP input exceeds the {MAX_RPP_BYTES} byte safety limit")
+    return source, None
 
 
 def parse(source: str | Path) -> Document:
-    """Parse UTF-8 (including undecodable bytes) without normalizing line endings."""
-    path = None
-    if isinstance(source, Path) or (
-        isinstance(source, str)
-        and "\n" not in source
-        and "\r" not in source
-        and not source.lstrip("\ufeff \t").startswith("<")
-    ):
-        path = Path(source)
-        if path.stat().st_size > MAX_RPP_BYTES:
-            raise RPPParseError(
-                f"RPP input exceeds the {MAX_RPP_BYTES} byte safety limit"
-            )
-        text = path.read_bytes().decode("utf-8", errors="surrogateescape")
-    else:
-        text = source
-        if len(text.encode("utf-8", errors="surrogateescape")) > MAX_RPP_BYTES:
-            raise RPPParseError(
-                f"RPP input exceeds the {MAX_RPP_BYTES} byte safety limit"
-            )
+    text, path = _read_source(source)
     bom = "\ufeff" if text.startswith("\ufeff") else ""
     line_breaks = text.count("\n") + text.count("\r") - text.count("\r\n")
     if line_breaks > MAX_RPP_LINES:
-        raise RPPParseError(
-            f"RPP input exceeds the {MAX_RPP_LINES} line safety limit"
-        )
+        raise RPPParseError(f"RPP input exceeds the {MAX_RPP_LINES} line safety limit")
     chunks = text[len(bom) :].splitlines(keepends=True)
     lines = []
     endings = []
     for chunk in chunks:
-        ending = (
-            "\r\n"
-            if chunk.endswith("\r\n")
-            else chunk[-1:]
-            if chunk.endswith(("\n", "\r"))
-            else ""
-        )
+        ending = "\r\n" if chunk.endswith("\r\n") else chunk[-1:] if chunk.endswith(("\n", "\r")) else ""
         lines.append(chunk[: -len(ending)] if ending else chunk)
         endings.append(ending)
     if not lines or not lines[0].lstrip().startswith("<"):
@@ -270,9 +248,7 @@ def parse(source: str | Path) -> Document:
                 break
         elif stripped.startswith("<"):
             if len(stack) >= MAX_RPP_NESTING:
-                raise RPPParseError(
-                    f"RPP nesting exceeds the {MAX_RPP_NESTING} level safety limit"
-                )
+                raise RPPParseError(f"RPP nesting exceeds the {MAX_RPP_NESTING} level safety limit")
             toks = tokenize(stripped[1:])
             if not toks:
                 raise RPPParseError(f"empty chunk opener at line {i + 1}")
@@ -281,15 +257,16 @@ def parse(source: str | Path) -> Document:
             stack[-1].children.append(node)
             stack.append(node)
         else:
-            # NOTES payload is text, not a property grammar.
             toks = [stripped] if stack[-1].tag == "NOTES" else tokenize(stripped)
-            stack[-1].children.append(
-                Line(toks[0] if toks else "", toks[1:], raw, _eol=endings[i])
-            )
+            stack[-1].children.append(Line(toks[0] if toks else "", toks[1:], raw, _eol=endings[i]))
     if stack:
-        raise RPPParseError(
-            f"unclosed chunk <{stack[-1].tag}> (opened at line {stack[-1]._line_no})"
-        )
+        raise RPPParseError(f"unclosed chunk <{stack[-1].tag}> (opened at line {stack[-1]._line_no})")
+    for j in range(end, len(lines)):
+        trailing_stripped = lines[j].strip()
+        if trailing_stripped == ">" or trailing_stripped.startswith("<"):
+            raise RPPParseError(f"unexpected chunk token after root closure at line {j + 1}")
+        if trailing_stripped:
+            tokenize(trailing_stripped)
     newline = next((e for e in endings if e), "\n")
     return Document(
         root,
@@ -304,5 +281,4 @@ def parse(source: str | Path) -> Document:
 
 
 def emit(doc: Document) -> str:
-    """序列化 Document → 文本。未修改文档保证与原文 byte-exact。"""
     return doc.text()
