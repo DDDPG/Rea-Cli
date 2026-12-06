@@ -5,7 +5,7 @@ description: Operate local REAPER through the ReaCli CLI toolkit. Use for RPP ed
 # REAPER CLI Toolkit (`TOOL` = path to `scripts/toolkit.py`)
 
 `TOOL` binds a pre-verified Python venv (`rac`, `reaper_parser`, `numpy`, `soundfile`) and isolated `RAC_REAPER_RESOURCE`.
-**Efficiency rule:** Do **NOT** run `doctor` or read `reference/*.md` up front; use the direct commands below and read [coding](reference/coding.md), [media](reference/media.md), [verification](reference/verification.md), or [setup](reference/setup.md) only on edge cases or environment errors. Never invoke `reaper --version` or kill other processes.
+**Efficiency & proportional verification rule:** Do **NOT** run `doctor` or read `reference/*.md` up front; consult [coding](reference/coding.md), [media](reference/media.md), [verification](reference/verification.md), or [setup](reference/setup.md) only on edge cases or environment errors. Verify deliverables with **one** lightweight check (`rac rpp inspect` for `.rpp`, `TOOL check` for `.lua`, `rac verify audio` for `.wav`), then **finish immediately** — never write separate verification scripts or launch REAPER to re-check static RPP edits/Q&A. Never invoke `reaper --version` or kill other processes.
 
 ## 1. One-Command Fast Paths
 
