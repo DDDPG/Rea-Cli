@@ -5,21 +5,18 @@ from pathlib import Path
 from rac.environment import EnvironmentError
 from rac.rpp import parse; from rac.rpp.parser import RPPParseError; from rac.runner.pool import PoolBlocked
 
-CLI_HELP = "reacli — REAPER project, scripting and audio verification tools\n\nUsage: reacli <command> [options]\n  rpp validate|inspect|diff|get ... | knowledge rpp|api|search ... | check SCRIPT.lua [--headless]\n  run --project P [--code|--ops ..] | exec --project P --script S | pool exec --jobs JSON\n  verify audio FILE --expect K=V | resources --output DIR | init [--resource DIR] | doctor [--json]\n"
-
+CLI_HELP = "reacli — REAPER project, scripting and audio verification tools\n\nUsage: reacli <command> [options]\n  rpp validate|inspect|diff|get ... | knowledge rpp|api|search ... | check SCRIPT.lua [--headless]\n  run [--project P] [--include F.lua] [--code|--ops ..] | render PROJECT.rpp OUT.wav [--srate N]\n  exec --project P --script S | pool exec --jobs JSON | verify audio FILE --expect K=V | init | doctor\n"
 def _json_out(obj, code=0): print(json.dumps(obj, ensure_ascii=False)); return code
 def _req_rpp(raw_path: str) -> Path:
     p = Path(raw_path).expanduser()
     if not p.exists(): raise FileNotFoundError(f"RPP file not found: {p}")
     if p.is_dir(): raise IsADirectoryError(f"Expected RPP file, got directory: {p}")
     return p
-
 def cmd_rpp_validate(args):
     f = _req_rpp(args[0])
     try: doc = parse(f)
     except RPPParseError as e: return _json_out({"ok": False, "error": str(e)}, 2)
     return _json_out({"ok": True, "tracks": len(doc.tracks()), "markers": len(doc.markers())})
-
 def _midi_note_count(src) -> int | None:
     if not hasattr(src, "events"): return None
     n = 0
@@ -93,6 +90,19 @@ def cmd_check(args):
     issues = check_api(target, allow_defer=not a.headless)
     return _json_out({"ok": not issues, "file": str(target), "issues": issues}, 0 if not issues else 2)
 
+def _render_to(rpp, out_wav, *, srate=48000, channels=2, time_range=None, tail=0.0, reaper_bin=None, resource=None, timeout=60.0):
+    from rac.media import render as media_render
+    with tempfile.TemporaryDirectory(prefix="reacli_rnd_") as td:
+        wav_dst = Path(out_wav).expanduser().resolve(); wav_dst.parent.mkdir(parents=True, exist_ok=True)
+        mr = media_render(rpp, work_dir=Path(td) / "work", sample_rate=srate, channels=channels, time_range=time_range, tail_seconds=tail, reaper_bin=reaper_bin, resource=resource, timeout=timeout)
+        shutil.copy2(mr.path, wav_dst); return {"path": str(wav_dst), "sample_rate": mr.metadata["sample_rate"], "channels": mr.metadata["channels"], "frames": mr.metadata["frames"], "duration": round(mr.metadata["frames"] / mr.metadata["sample_rate"], 4)}
+def cmd_render(args):
+    from rac.media import MediaError
+    p = argparse.ArgumentParser(prog="reacli render"); p.add_argument("project"); p.add_argument("output")
+    for fl, kw in (("--srate", {"type": int, "default": 48000}), ("--channels", {"type": int, "default": 2}), ("--start", {"type": float}), ("--end", {"type": float}), ("--tail", {"type": float, "default": 0.0}), ("--timeout", {"type": float, "default": 60.0}), ("--reaper-bin", {}), ("--resource", {})): p.add_argument(fl, **kw)
+    a = p.parse_args(args); tr = (a.start, a.end) if (a.start is not None and a.end is not None) else None
+    try: return _json_out({"ok": True, **_render_to(a.project, a.output, srate=a.srate, channels=a.channels, time_range=tr, tail=a.tail, reaper_bin=a.reaper_bin, resource=a.resource, timeout=a.timeout)}, 0)
+    except MediaError as exc: return _json_out({"ok": False, "code": exc.code, "error": str(exc)}, 2)
 def cmd_exec(args):
     from rac.runner import run
     p = argparse.ArgumentParser(prog="reacli exec")
@@ -121,13 +131,8 @@ def cmd_run(args):
         if target_rpp: target_rpp.parent.mkdir(parents=True, exist_ok=True)
         pr = run(proj_in, scr, timeout=a.timeout, save_as=target_rpp, reaper_bin=a.reaper_bin, resource=a.resource, run_root=rroot, state_dir=tdir / "state")
         out = {"ok": pr.ok, "reason_code": pr.reason_code, "result": pr.result, "save": pr.save if a.save_as else None, "error": pr.error, "log": pr.log, "summary": {"tempo": pr.state.get("tempo"), "tracks": pr.state.get("track_count"), "markers": pr.state.get("marker_count"), "regions": pr.state.get("region_count")}}
-        if pr.ok and a.render:
-            from rac.media import render as media_render
-            wav_dst = Path(a.render).expanduser().resolve(); wav_dst.parent.mkdir(parents=True, exist_ok=True)
-            mr = media_render(target_rpp, work_dir=tdir / "render_work", sample_rate=a.srate, channels=a.channels, reaper_bin=a.reaper_bin, resource=a.resource, timeout=a.timeout)
-            shutil.copy2(mr.path, wav_dst); out["rendered"] = {"path": str(wav_dst), "sample_rate": mr.metadata["sample_rate"], "channels": mr.metadata["channels"], "frames": mr.metadata["frames"], "duration": round(mr.metadata["frames"] / mr.metadata["sample_rate"], 4)}
+        if pr.ok and a.render: out["rendered"] = _render_to(target_rpp, a.render, srate=a.srate, channels=a.channels, reaper_bin=a.reaper_bin, resource=a.resource, timeout=a.timeout)
         return _json_out(out, 0 if pr.ok else (3 if pr.retriable else 2))
-
 def cmd_pool_exec(args):
     from rac.runner.pool import MAX_JOBS, Pool
     p = argparse.ArgumentParser(prog="reacli pool exec")
@@ -135,15 +140,12 @@ def cmd_pool_exec(args):
     a = p.parse_args(args); jp = Path(a.jobs).expanduser().resolve()
     if jp.stat().st_size > 4 * 1024 * 1024: raise PoolBlocked("blocked:jobs_file_too_large (maximum 4 MiB)")
     if not isinstance(jobs := json.loads(jp.read_text(encoding="utf-8")), list) or len(jobs) > MAX_JOBS: raise PoolBlocked(f"blocked:too_many_jobs (maximum {MAX_JOBS})")
-    if a.workers_root: proofs = Pool(a.workers_root, a.workers, seed_config_dir=a.seed_config).map(jobs, timeout=a.timeout)
-    else:
-        with tempfile.TemporaryDirectory(prefix="reacli_pool_") as root: proofs = Pool(root, a.workers, seed_config_dir=a.seed_config).map(jobs, timeout=a.timeout)
+    with tempfile.TemporaryDirectory(prefix="reacli_pool_") as tmp_r: proofs = Pool(a.workers_root or tmp_r, a.workers, seed_config_dir=a.seed_config).map(jobs, timeout=a.timeout)
     failed = [pr for pr in proofs if not pr.ok]
     return _json_out({"ok": not failed, "results": [{**{k: v for k, v in pr.to_dict().items() if k != "state"}, "retriable": pr.retriable} for pr in proofs]}, 0 if not failed else (3 if all(pr.retriable for pr in failed) else 2))
-
 def cmd_knowledge(args):
     from rac.luagen import suggest_api; from rac.resources import read_text; from rac.rpp import schema as rpp_schema
-    if not args or args[0] in ("-h", "--help") or "--help" in args or "-h" in args: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>"); return 0 if args else 4
+    if not args or args[0] in ("-h", "--help", "help") or "--help" in args or "-h" in args: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>"); return 0 if args else 4
     domain, rest = args[0], [x for x in args[1:] if x not in ("--compact", "--json")]; compact = "--compact" in args[1:]
     if not rest: print("usage: rac knowledge rpp <KEY> | api <FN...> [--compact] | search <QUERY>", file=sys.stderr); return 4
     if domain == "rpp":
@@ -186,25 +188,23 @@ def cmd_doctor(args):
         print(f"[{c['status'].upper()}] {c['name']}: {c['detail']}")
         if c.get("hint") and c["status"] != "ok": print(f"  {c['hint']}")
     return 0 if report["ok"] else 4
-
 def cmd_init(args):
     from rac.runner import platform
     p = argparse.ArgumentParser(prog="reacli init"); p.add_argument("--resource"); a = p.parse_args(args)
     if not (platform.IS_LINUX or platform.IS_MAC): raise EnvironmentError("REAPER resource initialization supports Linux and macOS")
     t = platform.ensure_resource(platform.resource_dir(a.resource)); return _json_out({"ok": True, "resource": str(t), "ini": str(t / "reaper.ini")})
-
 def cmd_resources(args):
     from rac.resources import export_resources
     p = argparse.ArgumentParser(prog="reacli resources"); p.add_argument("--output", required=True); return _json_out({"ok": True, "output": str(export_resources(p.parse_args(args).output))})
-
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help", "help"): print(CLI_HELP); return 0 if argv else 4
     if argv[0] in ("--version", "-V"): from rac import __version__; print(f"reacli {__version__} (import rac)"); return 0
     cmd, args = argv[0], argv[1:]
     try:
-        if cmd in ("doctor", "init", "resources", "exec", "run", "check", "knowledge"): return {"doctor": cmd_doctor, "init": cmd_init, "resources": cmd_resources, "exec": cmd_exec, "run": cmd_run, "check": cmd_check, "knowledge": cmd_knowledge}[cmd](args)
-        if cmd in {"rpp", "verify", "pool"} and args and (args[0] in ("-h", "--help") or "--help" in args or "-h" in args): print(CLI_HELP); return 0
+        if cmd in ("doctor", "init", "resources", "exec", "run", "render", "check", "knowledge"): return {"doctor": cmd_doctor, "init": cmd_init, "resources": cmd_resources, "exec": cmd_exec, "run": cmd_run, "render": cmd_render, "check": cmd_check, "knowledge": cmd_knowledge}[cmd](args)
+        if cmd in {"rpp", "verify", "pool", "media"} and args and (args[0] in ("-h", "--help", "help") or "--help" in args or "-h" in args): print(CLI_HELP); return 0
+        if cmd == "media" and args and args[0] == "render": return cmd_render(args[1:])
         if cmd == "rpp":
             if (args[0] if args else "", len(args)) in {("validate", 2), ("inspect", 2), ("diff", 3), ("get", 3)}: return {"validate": cmd_rpp_validate, "inspect": cmd_rpp_inspect, "diff": cmd_rpp_diff, "get": cmd_rpp_get}[args[0]](args[1:])
             print("usage: rac rpp validate|inspect|diff|get ...", file=sys.stderr); return 4

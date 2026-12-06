@@ -5,7 +5,7 @@ description: Operate local REAPER through the ReaCli CLI toolkit. Use for RPP ed
 # REAPER CLI Toolkit (`TOOL` = path to `scripts/toolkit.py`)
 
 `TOOL` binds a pre-verified Python venv (`rac`, `reaper_parser`, `numpy`, `soundfile`) and isolated `RAC_REAPER_RESOURCE`.
-**Efficiency & proportional verification rule:** Do **NOT** run `doctor` or read `reference/*.md` up front; consult [coding](reference/coding.md), [media](reference/media.md), [verification](reference/verification.md), or [setup](reference/setup.md) only on edge cases or environment errors. Verify deliverables with **one** lightweight check (`rac rpp inspect` for `.rpp`, `TOOL check` for `.lua`, `rac verify audio` for `.wav`), then **finish immediately** — never write separate verification scripts or launch REAPER to re-check static RPP edits/Q&A. Never invoke `reaper --version` or kill other processes.
+**Efficiency rule:** Do **NOT** run `doctor` or read `reference/*.md` up front; consult [coding](reference/coding.md), [media](reference/media.md), [verification](reference/verification.md), or [setup](reference/setup.md) only on errors. Verify once (`rac rpp inspect` for `.rpp`, `TOOL check` for `.lua`, `rac verify audio` for `.wav`), then **stop immediately** — never write separate verify scripts or launch REAPER for static RPP checks. Never invoke `reaper --version` or kill other processes.
 
 ## 1. One-Command Fast Paths
 
@@ -17,7 +17,7 @@ description: Operate local REAPER through the ReaCli CLI toolkit. Use for RPP ed
 - **One-step headless REAPER run + save + render (`--project` optional, defaults to `minimal.rpp`; `--include FILE.lua` loads helper/authored Lua before `--code`):**
   `python3 TOOL run [--project input.rpp] [--include answer.lua] --code 'RUN.result={tempo=reaper.Master_GetTempo()}' [--save-as output/project.rpp] [--render output/out.wav --srate 48000 --channels 2]`
   Or ops: `python3 TOOL run --ops '[{"op":"track.create","args":[0,"L"]},{"op":"track.set_pan","args":[0,-0.5]}]' --save-as output/project.rpp`
-- **Verify WAV offline:** `python3 TOOL rac verify audio output/out.wav duration=2.0 tol=0.1 not_silent no_clipping`
+- **Render `.rpp` to `.wav` & verify offline:** `python3 TOOL render project.rpp output/out.wav [--srate 48000] [--channels 2]` | `python3 TOOL rac verify audio output/out.wav duration=2.0 tol=0.1 not_silent no_clipping`
 
 ## 2. Static Python RPP Editing (`python3 TOOL python -c "..."`)
 

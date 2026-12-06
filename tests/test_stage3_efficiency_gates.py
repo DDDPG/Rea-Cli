@@ -190,12 +190,17 @@ def test_s3_g05_skill_compact_self_contained_contract() -> None:
         "Keep SKILL.md <=120 lines with self-contained fast paths, canonical ReaScript signatures, and no upfront doctor ceremony.",
     )
 
-def test_s3_g07_subcommand_help_and_json_flag_tolerance() -> None:
-    for sub in (["knowledge", "--help"], ["rpp", "--help"], ["verify", "--help"], ["verify", "audio", "--help"], ["pool", "--help"]):
+def test_s3_g07_subcommand_help_and_json_flag_tolerance(tmp_path: Path) -> None:
+    for sub in (["knowledge", "--help"], ["knowledge", "help"], ["rpp", "--help"], ["verify", "help"], ["verify", "audio", "--help"], ["pool", "--help"], ["media", "--help"]):
         rc, out = _cli(*sub)
-        _gate("S3-G07A", rc == 0 and "unknown domain" not in str(out).lower(), f"Subcommand {sub} failed --help: rc={rc} out={out}", "Handle -h/--help cleanly across all CLI subcommands.")
+        _gate("S3-G07A", rc == 0 and "unknown" not in str(out).lower(), f"Subcommand {sub} failed --help: rc={rc} out={out}", "Handle -h/--help/help cleanly across all CLI subcommands.")
     rc_j, out_j = _cli("knowledge", "api", "CountTracks", "--json")
     _gate("S3-G07B", rc_j == 0 and isinstance(out_j, dict) and out_j["ok"], f"knowledge api --json failed: rc={rc_j} out={out_j}", "Accept optional --json flag in 'reacli knowledge'.")
+    if os.environ.get("RAC_TEST_LIVE") == "1":
+        seed = tmp_path / "render_cli.rpp"; seed.write_text(read_text("examples/minimal.rpp"), encoding="utf-8")
+        out_wav = tmp_path / "render_cli.wav"
+        rc_r, res_r = _cli("render", str(seed), str(out_wav), "--srate", "22050", "--channels", "1", "--start", "0", "--end", "0.25")
+        _gate("S3-G07C", rc_r == 0 and isinstance(res_r, dict) and res_r["ok"] and out_wav.is_file(), f"reacli render CLI failed: rc={rc_r} res={res_r}", "Expose 'reacli render PROJECT.rpp OUT.wav' and 'reacli media render' on CLI.")
 
 def test_s3_g06_dev_trajectory_reflection_gates(tmp_path: Path) -> None:
     from rac.luagen import generate

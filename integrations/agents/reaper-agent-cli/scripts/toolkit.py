@@ -20,7 +20,7 @@ def compose(body_path, output, *, overwrite: bool = False):
 
 def main():
     args = sys.argv[1:]
-    if not args or args[0] in ("-h", "--help"): print("toolkit.py run ARGS | check SCRIPT.lua [--headless] | rac ARGS | python ARGS | compose [--force] BODY OUTPUT | doctor [ARGS] | templates NEW_DIR"); return 0
+    if not args or args[0] in ("-h", "--help"): print("toolkit.py run ARGS | render PROJECT.rpp OUT.wav [ARGS] | check SCRIPT.lua [--headless] | rac ARGS | python ARGS | compose [--force] BODY OUTPUT | doctor [ARGS] | templates NEW_DIR"); return 0
     if (cfg_file := SKILL / "runtime.json").exists():
         cfg = json.loads(cfg_file.read_text(encoding="utf-8")); os.environ.setdefault("RAC_REAPER_RESOURCE", str((SKILL / cfg["resource"]).resolve()))
         if "--bound" not in args: return subprocess.call([str((SKILL / cfg["python"]).absolute()), str(Path(__file__).resolve()), "--bound", *args])
@@ -29,7 +29,7 @@ def main():
     if not args: raise ValueError("Unknown command or invalid arguments; use --help")
     cmd, *rest = args
     if cmd == "python": return subprocess.call([sys.executable, *rest])
-    if cmd in ("rac", "doctor", "check", "run"): return subprocess.call([sys.executable, "-m", "rac", *([cmd] if cmd != "rac" else []), *rest])
+    if cmd in ("rac", "doctor", "check", "run", "render"): return subprocess.call([sys.executable, "-m", "rac", *([cmd] if cmd != "rac" else []), *rest])
     if cmd == "compose":
         force = "--force" in rest; pos = [x for x in rest if x != "--force"]
         if len(pos) != 2: raise ValueError("usage: toolkit.py compose [--force] BODY OUTPUT")
