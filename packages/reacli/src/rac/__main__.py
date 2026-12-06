@@ -61,10 +61,10 @@ def cmd_rpp_get(args):
     return _json_out({"ok": False, "error": f"unknown query {q!r}"}, 4)
 
 _bool_or_float = lambda raw: (True, None) if (low := raw.strip().lower()) in ("true", "1", "yes", "") else (False, None) if low in ("false", "0", "no") else (True, float(raw))
-
 def cmd_verify_audio(args):
     from rac.verify import expect_audio; from rac.verify.audio import AudioExpectError
-    if not args or args[0] in ("-h", "--help"): print("usage: rac verify audio <FILE> [--expect K=V ...]"); return 0 if args else 4
+    if not args: raise ValueError("usage: rac verify audio <FILE> [--expect K=V ...]")
+    if args[0] in ("-h", "--help", "help"): print("usage: rac verify audio <FILE> [--expect K=V ...]"); return 0
     f, expects = str(Path(args[0]).expanduser()), {}
     for item in (a for a in args[1:] if a != "--expect"):
         if "=" in item: expects.__setitem__(*item.split("=", 1))

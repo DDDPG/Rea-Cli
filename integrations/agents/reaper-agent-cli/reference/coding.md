@@ -17,4 +17,4 @@ Batch-query APIs with `python3 TOOL rac knowledge api Fn1 Fn2 --compact` or `rac
 
 ## JSFX / EEL2
 
-`assets/gain_simple.jsfx` is a minimal stereo dB-gain starter. Use `@init` for state, `@slider` for coefficient updates, and `@sample` for per-sample DSP (`spl0`, `spl1`, `srate`). Install custom effects under `$RAC_REAPER_RESOURCE/Effects/`, instantiate via `TrackFX_AddByName(tr, "JS: name.jsfx", false, -1)` (assert `>= 0`), render deterministic test signals via `rac.media.render` or `TOOL run --render`, and verify output audio metrics.
+`assets/gain_simple.jsfx` is a minimal stereo dB-gain starter. Use `@init` for state and any helper `function f(x) (...)` definitions (defining functions inside `@sample` or `@slider` fails EEL2 compilation and mutes audio!), `@slider` for coefficient updates, and `@sample` for per-sample DSP (`spl0`, `spl1`, `srate`, `cond ? a : b`, `while (cond) (...)`). Install custom effects under `$RAC_REAPER_RESOURCE/Effects/`, instantiate via `TrackFX_AddByName(tr, "JS: name.jsfx", false, -1)` (assert `>= 0`), render via `python3 TOOL render project.rpp out.wav` or `rac.media.render`, and verify output audio metrics.

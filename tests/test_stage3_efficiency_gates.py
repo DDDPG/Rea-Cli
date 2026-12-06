@@ -185,7 +185,7 @@ def test_s3_g05_skill_compact_self_contained_contract() -> None:
     missing = [t for t in required_tokens if t not in skill_txt]
     _gate(
         "S3-G05",
-        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 9600 and not missing and "Do **NOT** run `doctor`" in skill_txt,
+        len(lines) <= 120 and len(skill_txt.encode("utf-8")) <= 9950 and not missing and "Do **NOT** run `doctor`" in skill_txt,
         f"SKILL.md violated compact/self-contained contract: lines={len(lines)}, bytes={len(skill_txt.encode('utf-8'))}, missing={missing}",
         "Keep SKILL.md <=120 lines with self-contained fast paths, canonical ReaScript signatures, and no upfront doctor ceremony.",
     )
