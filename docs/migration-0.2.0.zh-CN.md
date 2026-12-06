@@ -23,7 +23,7 @@ reacli --version
 ### 升级正式包 / 候选 Wheel 环境
 
 ```bash
-python -m pip install --upgrade "reacli[audio]==0.2.0" "reaper-parser==0.1.0a1"
+python -m pip install --upgrade "reacli[audio]==0.2.0" "reaper-parser==0.2.0"
 reacli --version
 ```
 

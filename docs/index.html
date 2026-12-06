@@ -16,7 +16,7 @@
   <div class="nav-inner">
     <a class="brand" href="#top" aria-label="Rea-Cli 首页">
       <span class="brand-name">Rea-Cli</span>
-      <span class="brand-ver">0.1.0 α</span>
+      <span class="brand-ver">0.2.0</span>
     </a>
     <nav class="nav-links" aria-label="主导航">
       <a href="#workflow">工作流</a>
@@ -46,7 +46,7 @@
   <div class="container hero-grid">
     <div class="hero-copy">
       <img class="hero-mark anim-1" src="assets/reacli-icon.png" width="160" height="147" alt="Rea-Cli">
-      <p class="hero-badge anim-1"><span class="pulse-dot" aria-hidden="true"></span>v0.1.0 · Alpha · 项目代码 MIT</p>
+      <p class="hero-badge anim-1"><span class="pulse-dot" aria-hidden="true"></span>v0.2.0 · 项目代码 MIT</p>
       <h1 class="anim-2">把工程写成源码，<br>让声音有据可验。</h1>
       <p class="tagline anim-3" lang="en">REAPER coding<span class="tl-dot">.</span> REAPER executing<span class="tl-dot">.</span> REAPER verifying<span class="tl-dot">.</span></p>
       <p class="hero-sub anim-4">Rea-Cli 是接入现有 agent harness 的 Python 库、CLI 与参考环境。Agent 把 RPP 当作工程源码来编写，Rea-Cli 负责预检查与验证，REAPER 始终是权威的解析与执行环境。</p>
@@ -390,9 +390,9 @@ expect_audio(<span class="c-str">"tone.wav"</span>).duration(<span class="c-num"
               <svg class="icon-done" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12.5l5 5L20 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
           </figcaption>
-          <pre class="code-body"><code id="code-install"><span class="c-kw">python</span> -m pip install <span class="c-str">"reacli==0.1.0"</span> <span class="c-str">"reaper-parser==0.1.0a1"</span>
+          <pre class="code-body"><code id="code-install"><span class="c-kw">python</span> -m pip install <span class="c-str">"reacli==0.2.0"</span> <span class="c-str">"reaper-parser==0.2.0"</span>
 <span class="c-com"># WAV / 渲染检查需要可选 audio extra：</span>
-<span class="c-kw">python</span> -m pip install <span class="c-str">"reacli[audio]==0.1.0"</span></code></pre>
+<span class="c-kw">python</span> -m pip install <span class="c-str">"reacli[audio]==0.2.0"</span></code></pre>
         </figure>
 
         <div class="seg" role="tablist" aria-label="示例类型">
@@ -514,12 +514,12 @@ expect(parse(root / <span class="c-str">"created.rpp"</span>)).track_count(<span
         <a href="#quickstart">快速开始</a>
         <a href="#docs">文档</a>
         <a href="https://github.com/DDDPG/Rea-Cli" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://pypi.org/project/reacli/0.1.0/" target="_blank" rel="noopener">PyPI</a>
+        <a href="https://pypi.org/project/reacli/" target="_blank" rel="noopener">PyPI</a>
       </nav>
       <p class="footer-env">Python 3.10+ · 离线检查仅需 Python · Lua 5.3 / 5.4 <code>luac</code> · 执行需 REAPER 7.x（macOS / Linux）· Windows 执行尚未实现</p>
     </div>
     <div class="footer-legal">
-      <span>项目自有代码以 <a href="https://github.com/DDDPG/Rea-Cli/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a> 许可发布；上游内容遵循各自条款，见 <a href="https://github.com/DDDPG/Rea-Cli/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">第三方声明</a> · v0.1.0 Alpha</span>
+      <span>项目自有代码以 <a href="https://github.com/DDDPG/Rea-Cli/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a> 许可发布；上游内容遵循各自条款，见 <a href="https://github.com/DDDPG/Rea-Cli/blob/main/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">第三方声明</a> · v0.2.0</span>
       <span>Rea-Cli 是独立项目，与 Cockos Incorporated 无关；REAPER® 为 Cockos 的商标，需另行获取与授权。页面中标注「流程示意」的内容均为演示数据。</span>
     </div>
   </div>

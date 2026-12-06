@@ -5,11 +5,11 @@ Standalone, dependency-free REAPER RPP documents with lossless emission and Pyth
 Install the published parser from PyPI:
 
 ```sh
-python -m pip install "reaper-parser==0.1.0a1"
+python -m pip install "reaper-parser==0.2.0"
 ```
 
 The release is independent from the `reacli` execution layer; install
-`reacli==0.1.0` separately when REAPER execution and audio helpers are needed.
+`reacli==0.2.0` separately when REAPER execution and audio helpers are needed.
 
 ```python
 from reaper_parser import parse

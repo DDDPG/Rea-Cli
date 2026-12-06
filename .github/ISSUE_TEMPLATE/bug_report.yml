@@ -12,7 +12,7 @@ body:
     attributes:
       label: Environment
       description: Include reacli version or commit, Python, OS/CPU, REAPER and Lua versions where applicable.
-      placeholder: "reacli 0.1.0; Python 3.14; macOS arm64; REAPER 7.62; Lua 5.4"
+      placeholder: "reacli 0.2.0; Python 3.12; Linux x86_64; REAPER 7.77; Lua 5.4"
     validations:
       required: true
   - type: textarea

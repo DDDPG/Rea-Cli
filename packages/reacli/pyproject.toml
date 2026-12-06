@@ -23,7 +23,7 @@ classifiers = [
   "Operating System :: MacOS",
   "Topic :: Multimedia :: Sound/Audio",
 ]
-dependencies = ["reaper-parser>=0.1.0a1,<0.2", "audioop-lts>=0.2.1; python_version >= '3.13'"]
+dependencies = ["reaper-parser>=0.2.0,<0.3", "audioop-lts>=0.2.1; python_version >= '3.13'"]
 
 [project.optional-dependencies]
 audio = ["numpy>=1.24", "soundfile>=0.12"]

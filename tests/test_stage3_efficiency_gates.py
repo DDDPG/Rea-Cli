@@ -316,3 +316,25 @@ def test_s3_g08_fastpath_020_example_and_migration_docs(tmp_path: Path) -> None:
             f"examples/fastpath_020.py live mode failed: rc={proc_live.returncode} stderr={proc_live.stderr} out={proc_live.stdout}",
             "Ensure examples/fastpath_020.py completes one-step run + render + verify audio when RAC_TEST_LIVE=1.",
         )
+
+
+def test_s3_g09_release_020_version_alignment() -> None:
+    import rac
+    import reaper_parser
+
+    compat = json.loads((ROOT / "integrations/agents/reaper-agent-cli/compatibility.json").read_text(encoding="utf-8"))
+    pub = json.loads((ROOT / "docs/ecosystem/publication.json").read_text(encoding="utf-8"))
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    _gate(
+        "S3-G09",
+        rac.__version__ == "0.2.0"
+        and reaper_parser.__version__ == "0.2.0"
+        and compat.get("reacli") == "0.2.0"
+        and compat.get("reaper-parser") == "0.2.0"
+        and compat.get("bundle_version") == "0.2.0"
+        and pub.get("published", {}).get("reacli") == "0.2.0"
+        and pub.get("published", {}).get("reaper-parser") == "0.2.0"
+        and "## 0.2.0" in changelog,
+        f"0.2.0 version alignment mismatch: rac={rac.__version__}, parser={reaper_parser.__version__}, compat={compat}, pub={pub}",
+        "Keep rac, reaper-parser, compatibility.json, publication.json, and CHANGELOG.md aligned at 0.2.0.",
+    )

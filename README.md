@@ -221,18 +221,18 @@ For using the CLI and the Python API without this repository:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install "reacli==0.1.0" "reaper-parser==0.1.0a1"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 reacli --version
 ```
 
 Reacli's WAV and render checks need the optional audio extra:
 
 ```bash
-python -m pip install "reacli[audio]==0.1.0"
+python -m pip install "reacli[audio]==0.2.0"
 ```
 
-See [`reacli` on PyPI](https://pypi.org/project/reacli/0.1.0/) and
-[`reaper-parser` on PyPI](https://pypi.org/project/reaper-parser/0.1.0a1/).
+See [`reacli` on PyPI](https://pypi.org/project/reacli/) and
+[`reaper-parser` on PyPI](https://pypi.org/project/reaper-parser/).
 
 ### Path B — work from a source checkout
 
@@ -250,7 +250,7 @@ reacli --version
 
 ### Which version should I install?
 
-**Status:** `0.1.0` alpha. Install from PyPI for the published packages, or from
+**Status:** `0.2.0`. Install from PyPI for the published packages, or from
 a source checkout for the current repository code. A checkout may be newer than
 the last PyPI upload. The API may still change. The distribution and CLI are
 named `reacli`; Python imports use `rac`.

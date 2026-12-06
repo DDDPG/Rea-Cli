@@ -5,11 +5,11 @@ REAPER execution, RPP inspection and verification, built on reaper-parser.
 Install the released pair from PyPI:
 
 ```sh
-python -m pip install "reacli==0.1.0" "reaper-parser==0.1.0a1"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 ```
 
 Optional audio interfaces:
-`python -m pip install "reacli[audio]==0.1.0"`.
+`python -m pip install "reacli[audio]==0.2.0"`.
 
 For source development, install `./packages/reaper-parser` and
 `./packages/reacli` from the monorepo root instead of mixing a checkout with

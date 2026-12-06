@@ -5,7 +5,8 @@ Follow [the ecosystem guide](ecosystem/README.md) for installation and validatio
 
 ## Published versions
 
-PyPI currently serves `reacli==0.1.0` and `reaper-parser==0.1.0a1`. Those
+Target ecosystem release pair: `reacli==0.2.0` and `reaper-parser==0.2.0` (first
+public alpha uploaded `reacli==0.1.0` and `reaper-parser==0.1.0a1`). Published
 archives are immutable. A source checkout may contain later fixes; do not
 re-upload the same version numbers.
 
@@ -20,7 +21,7 @@ Update every version reference in the same change:
 - `CHANGELOG.md` and both package READMEs
 - `docs/ecosystem/publication.json` (gate flags and published version numbers)
 
-`reacli` pins `reaper-parser>=0.1.0a1,<0.2`. Bump both packages together so the
+`reacli` pins `reaper-parser>=0.2.0,<0.3`. Bump both packages together so the
 pair stays aligned. `tests/test_distribution.py` and `scripts/check_dist.py`
 verify that package metadata stays tied to `rac.__version__`.
 

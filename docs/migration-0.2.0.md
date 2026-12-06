@@ -23,7 +23,7 @@ reacli --version
 ### Python virtual environment (release wheels / PyPI)
 
 ```bash
-python -m pip install --upgrade "reacli[audio]==0.2.0" "reaper-parser==0.1.0a1"
+python -m pip install --upgrade "reacli[audio]==0.2.0" "reaper-parser==0.2.0"
 reacli --version
 ```
 

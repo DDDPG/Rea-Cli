@@ -19,11 +19,11 @@ reacli doctor --profile offline --json
 ## Published packages
 
 ```sh
-python -m pip install "reacli==0.1.0" "reaper-parser==0.1.0a1"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 ```
 
-See the [reacli release](https://pypi.org/project/reacli/0.1.0/) and the
-[reaper-parser release](https://pypi.org/project/reaper-parser/0.1.0a1/).
+See the [reacli release](https://pypi.org/project/reacli/) and the
+[reaper-parser release](https://pypi.org/project/reaper-parser/).
 For a candidate, install both wheels from an unrelated directory:
 
 ```sh

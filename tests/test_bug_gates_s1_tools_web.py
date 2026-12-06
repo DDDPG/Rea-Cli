@@ -48,24 +48,25 @@ def test_b089_to_b092_release_publish_snapshot_and_dist_gates(tmp_path: Path):
     with pytest.raises(ValueError, match="Duplicate ZIP member"):
         zip_files(tmp_path / "dup.zip", [("LICENSE", f1), ("LICENSE", f2)], [src_root])
 
+    pver = json.loads((ROOT / "integrations/agents/reaper-agent-cli/compatibility.json").read_text(encoding="utf-8"))["reaper-parser"]
     fake_pkg = tmp_path / "parser_pkg"
     (fake_pkg / "src/reaper_parser").mkdir(parents=True)
-    (fake_pkg / "pyproject.toml").write_text('[project]\nname = "reaper-parser"\nversion = "0.1.0a1"\n', encoding="utf-8")
-    (fake_pkg / "src/reaper_parser/__init__.py").write_text('__version__ = "0.1.0a1"\n', encoding="utf-8")
+    (fake_pkg / "pyproject.toml").write_text(f'[project]\nname = "reaper-parser"\nversion = "{pver}"\n', encoding="utf-8")
+    (fake_pkg / "src/reaper_parser/__init__.py").write_text(f'__version__ = "{pver}"\n', encoding="utf-8")
     pdist = tmp_path / "pdist"
     pdist.mkdir()
-    bad_whl = pdist / "reaper_parser-0.1.0a1-py3-none-any.whl"
+    bad_whl = pdist / f"reaper_parser-{pver}-py3-none-any.whl"
     with zipfile.ZipFile(bad_whl, "w") as z:
-        z.writestr("reaper_parser/__init__.py", b'__version__ = "0.1.0a1"\n')
+        z.writestr("reaper_parser/__init__.py", f'__version__ = "{pver}"\n'.encode("utf-8"))
         z.writestr(
-            "reaper_parser-0.1.0a1.dist-info/METADATA",
-            b"Metadata-Version: 2.4\nName: reaper-parser\nVersion: 0.1.0a1\nRequires-Dist: reacli>=0.1.0\n\n",
+            f"reaper_parser-{pver}.dist-info/METADATA",
+            f"Metadata-Version: 2.4\nName: reaper-parser\nVersion: {pver}\nRequires-Dist: reacli>=0.1.0\n\n".encode("utf-8"),
         )
-    sdist = pdist / "reaper_parser-0.1.0a1.tar.gz"
+    sdist = pdist / f"reaper_parser-{pver}.tar.gz"
     with tarfile.open(sdist, "w:gz") as t:
         for tname, tbytes in [
-            ("reaper_parser-0.1.0a1/PKG-INFO", b"Metadata-Version: 2.4\nName: reaper-parser\nVersion: 0.1.0a1\n\n"),
-            ("reaper_parser-0.1.0a1/src/reaper_parser/__init__.py", b'__version__ = "0.1.0a1"\n'),
+            (f"reaper_parser-{pver}/PKG-INFO", f"Metadata-Version: 2.4\nName: reaper-parser\nVersion: {pver}\n\n".encode("utf-8")),
+            (f"reaper_parser-{pver}/src/reaper_parser/__init__.py", f'__version__ = "{pver}"\n'.encode("utf-8")),
         ]:
             ti = tarfile.TarInfo(tname)
             ti.size = len(tbytes)

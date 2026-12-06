@@ -5,10 +5,10 @@
 正式版本可以直接从 PyPI 安装两个 Python 包：
 
 ```sh
-python -m pip install "reacli==0.1.0" "reaper-parser==0.1.0a1"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 ```
 
-音频接口可追加 `python -m pip install "reacli[audio]==0.1.0"`。
+音频接口可追加 `python -m pip install "reacli[audio]==0.2.0"`。
 源码开发时，请在 monorepo 根目录安装 `./packages/reaper-parser` 和
 `./packages/reacli`，不要把 checkout 与已经发布的包混用。
 checkout 可能新于最近一次 PyPI 上传。

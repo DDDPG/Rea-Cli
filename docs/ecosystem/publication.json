@@ -3,8 +3,8 @@
   "package_ownership_verified": true,
   "trusted_publishing_configured": true,
   "published": {
-    "reacli": "0.1.0",
-    "reaper-parser": "0.1.0a1"
+    "reacli": "0.2.0",
+    "reaper-parser": "0.2.0"
   },
   "bootstrap_publish": {
     "testpypi": {

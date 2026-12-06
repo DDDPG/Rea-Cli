@@ -194,18 +194,18 @@ python examples/fastpath_020.py ./demo/fastpath-live
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install "reacli==0.1.0" "reaper-parser==0.1.0a1"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 reacli --version
 ```
 
 WAV 和渲染检查需要额外的 audio 扩展：
 
 ```bash
-python -m pip install "reacli[audio]==0.1.0"
+python -m pip install "reacli[audio]==0.2.0"
 ```
 
-参见 [`reacli` PyPI 页面](https://pypi.org/project/reacli/0.1.0/) 和
-[`reaper-parser` PyPI 页面](https://pypi.org/project/reaper-parser/0.1.0a1/)。
+参见 [`reacli` PyPI 页面](https://pypi.org/project/reacli/) 和
+[`reaper-parser` PyPI 页面](https://pypi.org/project/reaper-parser/)。
 
 ### 路线 B —— 从源码 checkout 使用
 
@@ -223,7 +223,7 @@ reacli --version
 
 ### 应该装哪一个？
 
-**当前状态：** 0.1.0 alpha。从 PyPI 安装得到已发布包；从源码 checkout 安装得到
+**当前状态：** `0.2.0`。从 PyPI 安装得到已发布包；从源码 checkout 安装得到
 当前仓库代码。checkout 可能新于最近一次 PyPI 上传。API 仍可能调整。
 安装包与 CLI 名称为 `reacli`，Python 导入名为 `rac`。
 
