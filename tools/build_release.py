@@ -1,7 +1,11 @@
 from __future__ import annotations
-import argparse, ast, hashlib, importlib.util, json, shutil, stat, subprocess, sys, tarfile, tomllib, zipfile
+import argparse, ast, hashlib, importlib.util, json, shutil, stat, subprocess, sys, tarfile, zipfile
 from email.parser import BytesParser
 from pathlib import Path, PurePosixPath, PureWindowsPath
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()

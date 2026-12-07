@@ -4,7 +4,10 @@ import ast
 from pathlib import Path
 import re
 import subprocess
-import tomllib
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 from urllib.parse import unquote
 
 import pytest
@@ -298,6 +301,90 @@ def check_pypi_metadata_complete(root: Path) -> list[str]:
     return errors
 
 
+PY311_ONLY_IMPORTS = {
+    ("tomllib", None): "tomllib",
+    ("datetime", "UTC"): "datetime.UTC",
+    ("enum", "StrEnum"): "enum.StrEnum",
+    ("typing", "Self"): "typing.Self",
+    ("contextlib", "chdir"): "contextlib.chdir",
+    ("itertools", "batched"): "itertools.batched",
+}
+
+
+def _split_workflow_jobs(text: str) -> dict[str, str]:
+    jobs: dict[str, list[str]] = {}
+    in_jobs = False
+    cur: str | None = None
+    for line in text.splitlines():
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+            cur = None
+            continue
+        if in_jobs and line and not line[0].isspace() and not line.startswith("#"):
+            in_jobs = False
+            cur = None
+            continue
+        if not in_jobs:
+            continue
+        m = re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)
+        if m:
+            cur = m.group(1)
+            jobs[cur] = []
+        elif cur is not None:
+            jobs[cur].append(line)
+    return {k: "\n".join(v) for k, v in jobs.items()}
+
+
+def _has_import_fallback(node: ast.Try) -> bool:
+    for h in node.handlers:
+        if h.type is None:
+            return True
+        names = [h.type] if not isinstance(h.type, ast.Tuple) else list(h.type.elts)
+        if any(isinstance(n, ast.Name) and n.id in ("ImportError", "ModuleNotFoundError", "Exception") for n in names):
+            return True
+    return False
+
+
+def check_python_310_compat(root: Path, tracked: list[str] | None = None) -> list[str]:
+    errors: list[str] = []
+    files = tracked if tracked is not None else _tracked_files(root)
+    for rel in files:
+        if not rel.endswith(".py"):
+            continue
+        p = root / rel
+        if not p.is_file():
+            continue
+        try:
+            tree = ast.parse(p.read_text(encoding="utf-8"), filename=rel)
+        except SyntaxError:
+            continue
+        guarded: set[int] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Try) and _has_import_fallback(node):
+                for stmt in node.body:
+                    for sub in ast.walk(stmt):
+                        if isinstance(sub, (ast.Import, ast.ImportFrom)):
+                            guarded.add(id(sub))
+        for node in ast.walk(tree):
+            if id(node) in guarded:
+                continue
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if (a.name, None) in PY311_ONLY_IMPORTS:
+                        sym = PY311_ONLY_IMPORTS[(a.name, None)]
+                        errors.append(
+                            f"[AG-GATE-11] Unguarded Python 3.11+ import '{sym}' in {rel}:{node.lineno} | Why: Repo declares requires-python >=3.10 and runs CI on Python 3.10 | Fix: Guard '{sym}' with try/except ModuleNotFoundError fallback (e.g. tomli) or use a Python 3.10 stdlib equivalent."
+                        )
+            elif isinstance(node, ast.ImportFrom):
+                for a in node.names:
+                    sym = PY311_ONLY_IMPORTS.get((node.module, None)) or PY311_ONLY_IMPORTS.get((node.module, a.name))
+                    if sym:
+                        errors.append(
+                            f"[AG-GATE-11] Unguarded Python 3.11+ import '{sym}' in {rel}:{node.lineno} | Why: Repo declares requires-python >=3.10 and runs CI on Python 3.10 | Fix: Guard '{sym}' with try/except ModuleNotFoundError fallback (e.g. tomli) or use a Python 3.10 stdlib equivalent."
+                        )
+    return errors
+
+
 def check_github_release_ci_readiness(root: Path) -> list[str]:
     errors: list[str] = []
     ci_p = root / ".github/workflows/ci.yml"
@@ -315,6 +402,17 @@ def check_github_release_ci_readiness(root: Path) -> list[str]:
         req_pub = ("publish-parser:", "publish-reacli:", "verify-install:", "github-release:", "SHA256SUMS.txt", "reaper-agent-cli.zip")
         if miss := [t for t in req_pub if t not in pub_txt]:
             errors.append(f"[AG-GATE-09] .github/workflows/publish.yml missing release stages: {miss} | Why: Ecosystem releases must publish reaper-parser before reacli, verify installation, and attach assets to GitHub Releases | Fix: Update .github/workflows/publish.yml.")
+    for wf_rel in (".github/workflows/ci.yml", ".github/workflows/publish.yml"):
+        wf_p = root / wf_rel
+        if not wf_p.is_file():
+            continue
+        for job_name, body in _split_workflow_jobs(wf_p.read_text(encoding="utf-8")).items():
+            needs_lua = bool(re.search(r"\b(?:rac|reacli)\s+check\b|pytest\s+-m\s+['\"]not live['\"]", body))
+            has_lua = "lua5.4" in body or "lua@5.4" in body
+            if needs_lua and not has_lua:
+                errors.append(
+                    f"[AG-GATE-09] Workflow job '{wf_rel}:{job_name}' runs Lua checks without installing lua5.4 | Why: rac check and offline Lua tests require luac5.4 on clean CI runners | Fix: Install lua5.4 (apt) or lua@5.4 (brew) in job '{job_name}'."
+                )
     return errors
 
 
@@ -397,16 +495,24 @@ def test_release_readiness_gates_reject_bad_and_accept_valid(tmp_path: Path) -> 
     (bad / "packages/reacli/pyproject.toml").write_text('[project]\nname = "reacli"\n', encoding="utf-8")
     (bad / "packages/reaper-parser/pyproject.toml").write_text('[project]\nname = "reaper-parser"\n', encoding="utf-8")
     (bad / ".github/workflows").mkdir(parents=True)
-    (bad / ".github/workflows/ci.yml").write_text("name: old\n", encoding="utf-8")
+    (bad / ".github/workflows/ci.yml").write_text(
+        "name: bad\njobs:\n  rac:\n    steps:\n      - run: brew --prefix lua@5.4\n  release:\n    steps:\n      - run: python -m rac check ok.lua --headless\n",
+        encoding="utf-8",
+    )
     (bad / ".github/workflows/publish.yml").write_text("name: old\n", encoding="utf-8")
+    (bad / "tools").mkdir(parents=True)
+    (bad / "tools/bad_py311.py").write_text("import tomllib\nfrom datetime import UTC\n", encoding="utf-8")
     (bad / "docs/en").mkdir(parents=True)
     (bad / "docs/index.html").write_text('<a href="https://github.com/DDDPG/Rea-Cli/blob/HEAD/LICENSE">MIT</a>', encoding="utf-8")
     (bad / "docs/en/index.html").write_text('<a href="https://github.com/DDDPG/Rea-Cli/blob/HEAD/LICENSE">MIT</a>', encoding="utf-8")
 
     assert len(check_pypi_readme_self_contained(bad)) >= 5
     assert len(check_pypi_metadata_complete(bad)) == 2
-    assert len(check_github_release_ci_readiness(bad)) >= 4
+    ci_bad_errs = check_github_release_ci_readiness(bad)
+    assert len(ci_bad_errs) >= 5 and any("without installing lua5.4" in e for e in ci_bad_errs)
     assert len(check_landing_page_parity(bad)) >= 4
+    py310_bad_errs = check_python_310_compat(bad)
+    assert len(py310_bad_errs) == 2 and all("AG-GATE-11" in e for e in py310_bad_errs)
 
     good = tmp_path / "good_rel"
     (good / "packages/reacli").mkdir(parents=True)
@@ -424,8 +530,16 @@ def test_release_readiness_gates_reject_bad_and_accept_valid(tmp_path: Path) -> 
     (good / "packages/reacli/pyproject.toml").write_text(ok_toml, encoding="utf-8")
     (good / "packages/reaper-parser/pyproject.toml").write_text(ok_toml, encoding="utf-8")
     (good / ".github/workflows").mkdir(parents=True)
-    (good / ".github/workflows/ci.yml").write_text("actions/setup-node brew --prefix lua@5.4 SHA256SUMS.txt check_publish.py fastpath_020.py rpp inspect\n", encoding="utf-8")
-    (good / ".github/workflows/publish.yml").write_text("publish-parser: publish-reacli: verify-install: github-release: SHA256SUMS.txt reaper-agent-cli.zip\n", encoding="utf-8")
+    (good / ".github/workflows/ci.yml").write_text(
+        "name: ok\njobs:\n  rac:\n    steps:\n      - run: brew --prefix lua@5.4\n      - run: python -m pytest -m 'not live'\n  release:\n    steps:\n      - uses: actions/setup-node\n      - run: sudo apt-get install -y lua5.4\n      - run: SHA256SUMS.txt check_publish.py fastpath_020.py rpp inspect rac check ok.lua\n",
+        encoding="utf-8",
+    )
+    (good / ".github/workflows/publish.yml").write_text(
+        "name: ok\njobs:\n  build:\n    steps:\n      - run: sudo apt-get install -y lua5.4\n      - run: python -m pytest -m 'not live'\n      - run: SHA256SUMS.txt reaper-agent-cli.zip\n  publish-parser:\n    steps: []\n  publish-reacli:\n    steps: []\n  verify-install:\n    steps: []\n  github-release:\n    steps: []\n",
+        encoding="utf-8",
+    )
+    (good / "tools").mkdir(parents=True)
+    (good / "tools/ok_py310.py").write_text("try:\n    import tomllib\nexcept ModuleNotFoundError:\n    import tomli as tomllib\n", encoding="utf-8")
     (good / ".github/release.yml").write_text("changelog:\n", encoding="utf-8")
     (good / "CODE_OF_CONDUCT.md").write_text("# CoC\n", encoding="utf-8")
     (good / "docs/en").mkdir(parents=True)
@@ -436,6 +550,7 @@ def test_release_readiness_gates_reject_bad_and_accept_valid(tmp_path: Path) -> 
     assert check_pypi_metadata_complete(good) == []
     assert check_github_release_ci_readiness(good) == []
     assert check_landing_page_parity(good) == []
+    assert check_python_310_compat(good) == []
 
 
 def test_repository_enforces_all_clean_agentic_repo_gates() -> None:
@@ -451,6 +566,7 @@ def test_repository_enforces_all_clean_agentic_repo_gates() -> None:
         *check_pypi_metadata_complete(ROOT),
         *check_github_release_ci_readiness(ROOT),
         *check_landing_page_parity(ROOT),
+        *check_python_310_compat(ROOT, tracked),
     ]
     if failures:
         pytest.fail("\n".join(failures))

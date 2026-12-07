@@ -73,6 +73,7 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install build twine
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
       - run: npm ci --prefix apps/reaperdoc
       - run: npm run check --prefix apps/reaperdoc
       - run: npm run build --prefix apps/reaperdoc

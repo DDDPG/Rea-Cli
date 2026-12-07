@@ -1,6 +1,10 @@
 from __future__ import annotations
-import ast, json, os, re, tomllib
+import ast, json, os, re
 from pathlib import Path
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLICATION_PATH = ROOT / "docs/ecosystem/publication.json"
