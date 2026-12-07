@@ -143,3 +143,47 @@ def test_normal_pypi_requires_ecosystem_tag_after_prerequisites_pass():
             ref_type="branch",
             ref_name="main",
         )
+
+
+def test_pypi_rejects_tag_version_mismatch_and_accepts_matching_tag():
+    record = publication()
+    record.update(
+        package_ownership_verified=True,
+        trusted_publishing_configured=True,
+    )
+    with pytest.raises(
+        PublicationGateError, match="does not match reacli version 0.2.0"
+    ):
+        evaluate(
+            record,
+            target="pypi",
+            package="reacli",
+            ref_type="tag",
+            ref_name="ecosystem-v0.1.0",
+            expected_version="0.2.0",
+        )
+    evaluate(
+        record,
+        target="pypi",
+        package="reacli",
+        ref_type="tag",
+        ref_name="ecosystem-v0.2.0",
+        expected_version="0.2.0",
+    )
+
+
+def test_main_supports_package_all_and_enforces_source_version(monkeypatch):
+    import rac
+    from tools import check_publish
+
+    ver = rac.__version__
+    monkeypatch.setenv("TARGET", "pypi")
+    monkeypatch.setenv("PACKAGE", "all")
+    monkeypatch.setenv("MODE", "normal")
+    monkeypatch.setenv("GITHUB_REF_TYPE", "tag")
+    monkeypatch.setenv("GITHUB_REF_NAME", f"ecosystem-v{ver}")
+    check_publish.main()
+
+    monkeypatch.setenv("GITHUB_REF_NAME", "ecosystem-v9.9.9")
+    with pytest.raises(SystemExit, match=f"does not match .* version {ver}"):
+        check_publish.main()

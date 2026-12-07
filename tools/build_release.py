@@ -105,6 +105,8 @@ def main() -> None:
     _copy_regular(ROOT / "docs/ecosystem/publication.json", out / "publication.json")
     zip_files(out / "examples.zip", [(i.name, i) for i in [ROOT / "examples/data_roundtrip.py", ROOT / "examples/create_project.py", ROOT / "examples/fastpath_020.py"]], [ROOT / "examples"])
     if (ROOT / "docs/ecosystem/README.md").exists(): _copy_regular(ROOT / "docs/ecosystem/README.md", out / "README.md")
+    checksums = "".join(f"{digest(i)}  {i.relative_to(out).as_posix()}\n" for i in sorted(out.rglob("*")) if i.is_file())
+    (out / "SHA256SUMS.txt").write_text(checksums, encoding="utf-8")
     manifest = {"status": "candidate; publication prerequisites recorded separately", "source_commit": sc, "working_tree_dirty": dirty, "schema": json.loads((out / "rpp-schema.json").read_text(encoding="utf-8"))["meta"], "compatibility": json.loads((agent / "compatibility.json").read_text(encoding="utf-8")), "checks": checks, "artifacts": [{"file": i.relative_to(out).as_posix(), "bytes": i.stat().st_size, "sha256": digest(i)} for i in sorted(out.rglob("*")) if i.is_file()]}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     print("Candidate verified:", out)

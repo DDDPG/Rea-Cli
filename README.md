@@ -4,6 +4,13 @@
 <p align="center"><strong>REAPER coding. REAPER executing. REAPER verifying.</strong></p>
 <p align="center">RPP as code · Lua/ReaScript · Agent integration · Project/audio verification</p>
 <p align="center">
+  <a href="https://github.com/DDDPG/Rea-Cli/actions/workflows/ci.yml"><img src="https://github.com/DDDPG/Rea-Cli/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/reacli/"><img src="https://img.shields.io/pypi/v/reacli.svg?label=reacli" alt="PyPI reacli"></a>
+  <a href="https://pypi.org/project/reaper-parser/"><img src="https://img.shields.io/pypi/v/reaper-parser.svg?label=reaper-parser" alt="PyPI reaper-parser"></a>
+  <a href="https://pypi.org/project/reacli/"><img src="https://img.shields.io/pypi/pyversions/reacli.svg" alt="Python 3.10+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+</p>
+<p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="docs/migration-0.2.0.md">Migrating from 0.1.0</a> ·
@@ -221,14 +228,15 @@ For using the CLI and the Python API without this repository:
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
+python -m pip install reacli
 reacli --version
 ```
 
-Reacli's WAV and render checks need the optional audio extra:
+Reacli's WAV and render checks need the optional audio extra (or pin the `0.2.0` pair for reproducible environments):
 
 ```bash
-python -m pip install "reacli[audio]==0.2.0"
+python -m pip install "reacli[audio]"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 ```
 
 See [`reacli` on PyPI](https://pypi.org/project/reacli/) and

@@ -40,6 +40,21 @@ python -m twine check dist/new-candidate/reacli/* dist/new-candidate/reaper-pars
 python scripts/check_dist.py dist/new-candidate/reacli
 ```
 
-Candidate builds never upload packages. Production publication requires an
-`ecosystem-v*` tag and the gates in `docs/ecosystem/publication.json`.
-Run `python tools/check_publish.py` before using `.github/workflows/publish.yml`.
+Candidate builds write `manifest.json` plus `SHA256SUMS.txt` and never upload
+packages. Verify checksums locally with `(cd dist/new-candidate && sha256sum -c SHA256SUMS.txt)`.
+
+## Publish to TestPyPI / PyPI and GitHub Releases
+
+Production publication requires an `ecosystem-vX.Y.Z` tag whose version matches
+both `rac.__version__` and `reaper-parser` (enforced by `tools/check_publish.py`),
+plus the prerequisites in `docs/ecosystem/publication.json`.
+
+1. Dry-run the publication gate locally:
+   `TARGET=pypi PACKAGE=all MODE=normal GITHUB_REF_TYPE=tag GITHUB_REF_NAME=ecosystem-v0.2.0 python tools/check_publish.py`
+2. Trigger `.github/workflows/publish.yml` manually on the target ref with
+   `target=testpypi`, `package=all` first, then on the `ecosystem-v0.2.0` tag
+   with `target=pypi`, `package=all`, `create_github_release=true`.
+3. Selecting `package=all` publishes `reaper-parser` before `reacli`, smoke-tests
+   installation from the target index in a clean venv, and creates/updates the
+   GitHub Release with `reaper-agent-cli.zip`, `reaperdoc-site.zip`,
+   `examples.zip`, `rpp-schema.json`, `manifest.json`, and `SHA256SUMS.txt`.

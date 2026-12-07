@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 import re
 import subprocess
+import tomllib
 from urllib.parse import unquote
 
 import pytest
@@ -245,6 +246,94 @@ def check_prose_budgets(
     return errors
 
 
+def check_pypi_readme_self_contained(root: Path) -> list[str]:
+    errors: list[str] = []
+    targets = (
+        "packages/reacli/README.md",
+        "packages/reacli/README.zh-CN.md",
+        "packages/reacli/CONTRIBUTING.md",
+        "packages/reaper-parser/README.md",
+    )
+    for rel in targets:
+        p = root / rel
+        if not p.is_file():
+            errors.append(f"[AG-GATE-07] Missing PyPI doc '{rel}' | Why: Distribution archives require standalone README/guide files | Fix: Create '{rel}' with absolute URLs.")
+            continue
+        txt = p.read_text(encoding="utf-8")
+        in_fence = False
+        for line_no, line in enumerate(txt.splitlines(), 1):
+            if line.lstrip().startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            for link in re.findall(r"\]\((<[^>]+>|[^\s)]+)(?:\s+[^)]*)?\)", line):
+                clean = link.strip("<>")
+                if not re.match(r"^(?:https?://|#)", clean):
+                    errors.append(f"[AG-GATE-07] Relative link '{clean}' in {rel}:{line_no} | Why: Relative Markdown links return 404 on PyPI project pages | Fix: Replace with full https://github.com/DDDPG/Rea-Cli/blob/main/... URL.")
+    reacli_readme = root / "packages/reacli/README.md"
+    if reacli_readme.is_file():
+        body = reacli_readme.read_text(encoding="utf-8")
+        missing = [tok for tok in ("reacli check", "rpp inspect", "reacli run", "reacli render") if tok not in body]
+        if missing:
+            errors.append(f"[AG-GATE-07] packages/reacli/README.md missing 0.2.0 fast-path docs: {missing} | Why: PyPI users read packages/reacli/README.md first | Fix: Document current CLI fast paths in packages/reacli/README.md.")
+    return errors
+
+
+def check_pypi_metadata_complete(root: Path) -> list[str]:
+    errors: list[str] = []
+    req_fields = ("name", "description", "requires-python", "readme", "authors", "license-files", "keywords", "classifiers")
+    req_urls = ("Homepage", "Repository", "Documentation", "Issues", "Changelog")
+    for rel in ("packages/reacli/pyproject.toml", "packages/reaper-parser/pyproject.toml"):
+        p = root / rel
+        if not p.is_file():
+            errors.append(f"[AG-GATE-08] Missing '{rel}' | Why: PyPI distributions require pyproject.toml metadata | Fix: Restore '{rel}'.")
+            continue
+        proj = tomllib.loads(p.read_text(encoding="utf-8")).get("project", {})
+        miss = [k for k in req_fields if not proj.get(k)]
+        urls = proj.get("urls") or {}
+        miss_urls = [u for u in req_urls if not urls.get(u)]
+        if miss or miss_urls:
+            errors.append(f"[AG-GATE-08] Incomplete PyPI metadata in {rel}: fields={miss} urls={miss_urls} | Why: Missing PyPI fields/links leave package pages bare and unnavigable | Fix: Populate all required [project] fields and [project.urls] in {rel}.")
+    return errors
+
+
+def check_github_release_ci_readiness(root: Path) -> list[str]:
+    errors: list[str] = []
+    ci_p = root / ".github/workflows/ci.yml"
+    pub_p = root / ".github/workflows/publish.yml"
+    for rel in (".github/workflows/ci.yml", ".github/workflows/publish.yml", ".github/release.yml", "CODE_OF_CONDUCT.md"):
+        if not (root / rel).is_file():
+            errors.append(f"[AG-GATE-09] Missing GitHub release/governance file '{rel}' | Why: Mature OSS releases require CI, publish automation, release categories, and community standards | Fix: Add '{rel}'.")
+    if ci_p.is_file():
+        ci_txt = ci_p.read_text(encoding="utf-8")
+        req_ci = ("actions/setup-node", "brew --prefix lua@5.4", "SHA256SUMS.txt", "check_publish.py", "fastpath_020.py", "rpp inspect")
+        if miss := [t for t in req_ci if t not in ci_txt]:
+            errors.append(f"[AG-GATE-09] .github/workflows/ci.yml missing 0.2.0 checks: {miss} | Why: CI must explicitly provision Node/Lua and validate 0.2.0 wheel fast paths and checksums | Fix: Update .github/workflows/ci.yml with missing checks.")
+    if pub_p.is_file():
+        pub_txt = pub_p.read_text(encoding="utf-8")
+        req_pub = ("publish-parser:", "publish-reacli:", "verify-install:", "github-release:", "SHA256SUMS.txt", "reaper-agent-cli.zip")
+        if miss := [t for t in req_pub if t not in pub_txt]:
+            errors.append(f"[AG-GATE-09] .github/workflows/publish.yml missing release stages: {miss} | Why: Ecosystem releases must publish reaper-parser before reacli, verify installation, and attach assets to GitHub Releases | Fix: Update .github/workflows/publish.yml.")
+    return errors
+
+
+def check_landing_page_parity(root: Path) -> list[str]:
+    errors: list[str] = []
+    for rel, mig in (("docs/index.html", "docs/migration-0.2.0.zh-CN.md"), ("docs/en/index.html", "docs/migration-0.2.0.md")):
+        p = root / rel
+        if not p.is_file():
+            errors.append(f"[AG-GATE-10] Missing landing page '{rel}' | Why: GitHub Pages serves bilingual landing pages | Fix: Restore '{rel}'.")
+            continue
+        txt = p.read_text(encoding="utf-8")
+        plain = re.sub(r"<[^>]+>", "", txt)
+        if "blob/HEAD/" in txt:
+            errors.append(f"[AG-GATE-10] Inconsistent 'blob/HEAD/' link in {rel} | Why: Landing pages must target canonical 'blob/main/' links consistently | Fix: Replace 'blob/HEAD/' with 'blob/main/' in {rel}.")
+        if miss := [t for t in ("0.2.0", "reacli rpp inspect", "reacli check", "reacli run") if t not in plain] + ([] if mig in txt else [mig]):
+            errors.append(f"[AG-GATE-10] Landing page {rel} missing 0.2.0 guidance: {miss} | Why: Public landing pages must reflect current release workflows and migration guide | Fix: Update {rel}.")
+    return errors
+
+
 def test_agentic_gates_reject_bad_cases_and_accept_valid_cases(tmp_path: Path) -> None:
     bad = tmp_path / "bad_repo"
     (bad / "docs/assets").mkdir(parents=True)
@@ -297,6 +386,58 @@ def test_agentic_gates_reject_bad_cases_and_accept_valid_cases(tmp_path: Path) -
     assert check_prose_budgets(good, {"AGENTS.md": 500, "CONTRIBUTING.md": 1000}, {"refs": (500, ("integrations/agents/reaper-agent-cli/reference/setup.md",))}) == []
 
 
+def test_release_readiness_gates_reject_bad_and_accept_valid(tmp_path: Path) -> None:
+    bad = tmp_path / "bad_rel"
+    (bad / "packages/reacli").mkdir(parents=True)
+    (bad / "packages/reaper-parser").mkdir(parents=True)
+    (bad / "packages/reacli/README.md").write_text("See [MIT](../../LICENSE)\n", encoding="utf-8")
+    (bad / "packages/reacli/README.zh-CN.md").write_text("See [MIT](../../LICENSE)\n", encoding="utf-8")
+    (bad / "packages/reacli/CONTRIBUTING.md").write_text("See [guide](../../CONTRIBUTING.md)\n", encoding="utf-8")
+    (bad / "packages/reaper-parser/README.md").write_text("See [MIT](../../LICENSE)\n", encoding="utf-8")
+    (bad / "packages/reacli/pyproject.toml").write_text('[project]\nname = "reacli"\n', encoding="utf-8")
+    (bad / "packages/reaper-parser/pyproject.toml").write_text('[project]\nname = "reaper-parser"\n', encoding="utf-8")
+    (bad / ".github/workflows").mkdir(parents=True)
+    (bad / ".github/workflows/ci.yml").write_text("name: old\n", encoding="utf-8")
+    (bad / ".github/workflows/publish.yml").write_text("name: old\n", encoding="utf-8")
+    (bad / "docs/en").mkdir(parents=True)
+    (bad / "docs/index.html").write_text('<a href="https://github.com/DDDPG/Rea-Cli/blob/HEAD/LICENSE">MIT</a>', encoding="utf-8")
+    (bad / "docs/en/index.html").write_text('<a href="https://github.com/DDDPG/Rea-Cli/blob/HEAD/LICENSE">MIT</a>', encoding="utf-8")
+
+    assert len(check_pypi_readme_self_contained(bad)) >= 5
+    assert len(check_pypi_metadata_complete(bad)) == 2
+    assert len(check_github_release_ci_readiness(bad)) >= 4
+    assert len(check_landing_page_parity(bad)) >= 4
+
+    good = tmp_path / "good_rel"
+    (good / "packages/reacli").mkdir(parents=True)
+    (good / "packages/reaper-parser").mkdir(parents=True)
+    ok_readme = "[MIT](https://github.com/DDDPG/Rea-Cli/blob/main/LICENSE)\nreacli check\nrpp inspect\nreacli run\nreacli render\n"
+    (good / "packages/reacli/README.md").write_text(ok_readme, encoding="utf-8")
+    (good / "packages/reacli/README.zh-CN.md").write_text(ok_readme, encoding="utf-8")
+    (good / "packages/reacli/CONTRIBUTING.md").write_text("[guide](https://github.com/DDDPG/Rea-Cli/blob/main/CONTRIBUTING.md)\n", encoding="utf-8")
+    (good / "packages/reaper-parser/README.md").write_text("[MIT](https://github.com/DDDPG/Rea-Cli/blob/main/LICENSE)\n", encoding="utf-8")
+    ok_toml = (
+        '[project]\nname = "pkg"\ndescription = "d"\nrequires-python = ">=3.10"\nreadme = "README.md"\n'
+        'authors = [{name = "c"}]\nlicense-files = ["LICENSE"]\nkeywords = ["k"]\nclassifiers = ["c"]\n'
+        '[project.urls]\nHomepage = "https://x"\nRepository = "https://x"\nDocumentation = "https://x"\nIssues = "https://x"\nChangelog = "https://x"\n'
+    )
+    (good / "packages/reacli/pyproject.toml").write_text(ok_toml, encoding="utf-8")
+    (good / "packages/reaper-parser/pyproject.toml").write_text(ok_toml, encoding="utf-8")
+    (good / ".github/workflows").mkdir(parents=True)
+    (good / ".github/workflows/ci.yml").write_text("actions/setup-node brew --prefix lua@5.4 SHA256SUMS.txt check_publish.py fastpath_020.py rpp inspect\n", encoding="utf-8")
+    (good / ".github/workflows/publish.yml").write_text("publish-parser: publish-reacli: verify-install: github-release: SHA256SUMS.txt reaper-agent-cli.zip\n", encoding="utf-8")
+    (good / ".github/release.yml").write_text("changelog:\n", encoding="utf-8")
+    (good / "CODE_OF_CONDUCT.md").write_text("# CoC\n", encoding="utf-8")
+    (good / "docs/en").mkdir(parents=True)
+    (good / "docs/index.html").write_text('<a href="https://github.com/DDDPG/Rea-Cli/blob/main/docs/migration-0.2.0.zh-CN.md">0.2.0</a><span>reacli</span> rpp inspect <span>reacli</span> check <span>reacli</span> run', encoding="utf-8")
+    (good / "docs/en/index.html").write_text('<a href="https://github.com/DDDPG/Rea-Cli/blob/main/docs/migration-0.2.0.md">0.2.0</a><span>reacli</span> rpp inspect <span>reacli</span> check <span>reacli</span> run', encoding="utf-8")
+
+    assert check_pypi_readme_self_contained(good) == []
+    assert check_pypi_metadata_complete(good) == []
+    assert check_github_release_ci_readiness(good) == []
+    assert check_landing_page_parity(good) == []
+
+
 def test_repository_enforces_all_clean_agentic_repo_gates() -> None:
     tracked = _tracked_files(ROOT)
     failures = [
@@ -306,6 +447,10 @@ def test_repository_enforces_all_clean_agentic_repo_gates() -> None:
         *check_bilingual_parity(ROOT),
         *check_skill_bundle_hygiene(ROOT),
         *check_prose_budgets(ROOT),
+        *check_pypi_readme_self_contained(ROOT),
+        *check_pypi_metadata_complete(ROOT),
+        *check_github_release_ci_readiness(ROOT),
+        *check_landing_page_parity(ROOT),
     ]
     if failures:
         pytest.fail("\n".join(failures))

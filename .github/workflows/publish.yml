@@ -11,17 +11,22 @@ on:
         default: testpypi
         options: [testpypi, pypi]
       package:
-        description: One package to upload
+        description: Package set to upload (all publishes reaper-parser before reacli)
         type: choice
         required: true
-        default: reacli
-        options: [reacli, reaper-parser]
+        default: all
+        options: [all, reaper-parser, reacli]
       mode:
         description: Normal publication or first-project index bootstrap
         type: choice
         required: true
         default: normal
         options: [normal, testpypi-bootstrap, pypi-bootstrap]
+      create_github_release:
+        description: Create or update GitHub Release with ecosystem assets (PyPI tag runs only)
+        type: boolean
+        required: false
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -31,6 +36,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -46,18 +53,24 @@ jobs:
       - run: python -m pytest -m 'not live'
       - run: npm ci --prefix apps/reaperdoc && npm run check --prefix apps/reaperdoc && npm run build --prefix apps/reaperdoc
       - run: python tools/build_release.py --output dist/candidate
-      - name: Check public release prerequisites
+      - run: (cd dist/candidate && sha256sum -c SHA256SUMS.txt)
+      - name: Check public release prerequisites and tag alignment
         env:
           TARGET: ${{ inputs.target }}
           PACKAGE: ${{ inputs.package }}
           MODE: ${{ inputs.mode }}
         run: python tools/check_publish.py
+      - name: Record release version
+        id: ver
+        run: echo "version=$(python -c 'import rac; print(rac.__version__)')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-dists
           path: dist/candidate
-  publish:
+
+  publish-parser:
     needs: build
+    if: inputs.package == 'all' || inputs.package == 'reaper-parser'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: ${{ inputs.target }}
@@ -68,12 +81,7 @@ jobs:
         with:
           name: release-dists
           path: dist/candidate
-      - name: Collect selected Python distribution
-        env:
-          PACKAGE: ${{ inputs.package }}
-        run: |
-          mkdir publish
-          cp "dist/candidate/${PACKAGE}"/* publish/
+      - run: mkdir -p publish && cp dist/candidate/reaper-parser/* publish/
       - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
         if: inputs.target == 'testpypi'
         with:
@@ -83,3 +91,127 @@ jobs:
         if: inputs.target == 'pypi'
         with:
           packages-dir: publish/
+
+  publish-reacli:
+    needs: [build, publish-parser]
+    if: always() && needs.build.result == 'success' && (needs.publish-parser.result == 'success' || needs.publish-parser.result == 'skipped') && (inputs.package == 'all' || inputs.package == 'reacli')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.target }}
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-dists
+          path: dist/candidate
+      - run: mkdir -p publish && cp dist/candidate/reacli/* publish/
+      - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        if: inputs.target == 'testpypi'
+        with:
+          packages-dir: publish/
+          repository-url: https://test.pypi.org/legacy/
+      - uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        if: inputs.target == 'pypi'
+        with:
+          packages-dir: publish/
+
+  verify-install:
+    needs: [build, publish-parser, publish-reacli]
+    if: always() && needs.build.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Smoke-test published package installation from target index
+        env:
+          TARGET: ${{ inputs.target }}
+          PACKAGE: ${{ inputs.package }}
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXTRA=()
+          if [[ "$TARGET" == "testpypi" ]]; then
+            EXTRA=(--index-url https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/)
+          fi
+          SPECS=()
+          if [[ "$PACKAGE" == "all" || "$PACKAGE" == "reaper-parser" ]]; then
+            SPECS+=("reaper-parser==${VERSION}")
+          fi
+          if [[ "$PACKAGE" == "all" || "$PACKAGE" == "reacli" ]]; then
+            SPECS+=("reacli==${VERSION}")
+          fi
+          for attempt in 1 2 3 4 5 6; do
+            rm -rf "$RUNNER_TEMP/pub-smoke"
+            python -m venv "$RUNNER_TEMP/pub-smoke"
+            if "$RUNNER_TEMP/pub-smoke/bin/python" -m pip install --no-cache-dir "${EXTRA[@]}" "${SPECS[@]}"; then
+              break
+            fi
+            if [[ "$attempt" -eq 6 ]]; then
+              exit 1
+            fi
+            sleep 15
+          done
+          if [[ "$PACKAGE" == "all" || "$PACKAGE" == "reaper-parser" ]]; then
+            "$RUNNER_TEMP/pub-smoke/bin/python" -I -c "import reaper_parser; assert reaper_parser.__version__ == '${VERSION}'"
+          fi
+          if [[ "$PACKAGE" == "all" || "$PACKAGE" == "reacli" ]]; then
+            "$RUNNER_TEMP/pub-smoke/bin/python" -I -m rac --version
+            "$RUNNER_TEMP/pub-smoke/bin/python" -I -m rac doctor --profile offline --json
+          fi
+
+  github-release:
+    needs: [build, publish-parser, publish-reacli, verify-install]
+    if: always() && needs.build.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && inputs.target == 'pypi' && inputs.create_github_release && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-dists
+          path: dist/candidate
+      - name: Extract changelog notes and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY' > release-notes.md
+          import os, re
+          from pathlib import Path
+          ver = os.environ["VERSION"]
+          txt = Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"(?ms)^## {re.escape(ver)}\b.*?(?=^## |\Z)", txt)
+          body = m.group(0).strip() if m else f"Release {ver}"
+          print(body)
+          print()
+          print("### Install from PyPI")
+          print(f"```sh\npython -m pip install \"reacli=={ver}\" \"reaper-parser=={ver}\"\n```")
+          PY
+          ASSETS=(
+            dist/candidate/reaper-agent-cli.zip
+            dist/candidate/reaperdoc-site.zip
+            dist/candidate/examples.zip
+            dist/candidate/rpp-schema.json
+            dist/candidate/rpp-schema-LICENSE
+            dist/candidate/rpp-schema-THIRD_PARTY_NOTICES.md
+            dist/candidate/publication.json
+            dist/candidate/manifest.json
+            dist/candidate/SHA256SUMS.txt
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Rea-Cli ${VERSION} (${TAG})" --notes-file release-notes.md
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" --title "Rea-Cli ${VERSION} (${TAG})" --notes-file release-notes.md
+          fi

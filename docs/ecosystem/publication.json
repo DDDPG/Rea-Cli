@@ -8,12 +8,12 @@
   },
   "bootstrap_publish": {
     "testpypi": {
-      "reacli": {"allowed": true},
-      "reaper-parser": {"allowed": true}
+      "reacli": {"allowed": false},
+      "reaper-parser": {"allowed": false}
     },
     "pypi": {
-      "reacli": {"allowed": true},
-      "reaper-parser": {"allowed": true}
+      "reacli": {"allowed": false},
+      "reaper-parser": {"allowed": false}
     }
   }
 }

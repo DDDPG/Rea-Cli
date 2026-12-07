@@ -1,0 +1,25 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+    authors:
+      - dependabot
+  categories:
+    - title: Features & Fast Paths
+      labels:
+        - enhancement
+        - feature
+    - title: Bug Fixes & Regression Gates
+      labels:
+        - bug
+        - fix
+    - title: Documentation & Skills
+      labels:
+        - documentation
+    - title: Maintenance & CI
+      labels:
+        - chore
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"

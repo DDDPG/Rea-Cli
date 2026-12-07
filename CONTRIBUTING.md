@@ -42,4 +42,4 @@ Project-owned code and original documentation are [MIT licensed](LICENSE), while
 
 ## Reporting Issues & Security
 
-Include a minimal reproduction, `reacli --version`, Python/OS/Lua/REAPER versions, and sanitized `reacli doctor --json` output when reporting bugs. Follow [SECURITY.md](SECURITY.md) for private vulnerability disclosure.
+Include a minimal reproduction, `reacli --version`, Python/OS/Lua/REAPER versions, and sanitized `reacli doctor --json` output when reporting bugs. Follow [SECURITY.md](SECURITY.md) for private vulnerability disclosure and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) in all project spaces.

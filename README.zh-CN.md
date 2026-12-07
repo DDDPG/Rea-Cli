@@ -4,6 +4,13 @@
 <p align="center"><strong>REAPER coding. REAPER executing. REAPER verifying.</strong></p>
 <p align="center">RPP-as-code · Lua/ReaScript · Agent 接入 · 工程/音频验证</p>
 <p align="center">
+  <a href="https://github.com/DDDPG/Rea-Cli/actions/workflows/ci.yml"><img src="https://github.com/DDDPG/Rea-Cli/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://pypi.org/project/reacli/"><img src="https://img.shields.io/pypi/v/reacli.svg?label=reacli" alt="PyPI reacli"></a>
+  <a href="https://pypi.org/project/reaper-parser/"><img src="https://img.shields.io/pypi/v/reaper-parser.svg?label=reaper-parser" alt="PyPI reaper-parser"></a>
+  <a href="https://pypi.org/project/reacli/"><img src="https://img.shields.io/pypi/pyversions/reacli.svg" alt="Python 3.10+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
+</p>
+<p align="center">
   <a href="README.md">English</a> · 简体中文 ·
   <a href="docs/README.md">文档</a> ·
   <a href="docs/migration-0.2.0.zh-CN.md">从 0.1.0 迁移</a> ·
@@ -194,14 +201,15 @@ python examples/fastpath_020.py ./demo/fastpath-live
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
+python -m pip install reacli
 reacli --version
 ```
 
-WAV 和渲染检查需要额外的 audio 扩展：
+WAV 和渲染检查需要额外的 audio 扩展（如需严格锁定 `0.2.0` 发布组合，可指定版本号）：
 
 ```bash
-python -m pip install "reacli[audio]==0.2.0"
+python -m pip install "reacli[audio]"
+python -m pip install "reacli==0.2.0" "reaper-parser==0.2.0"
 ```
 
 参见 [`reacli` PyPI 页面](https://pypi.org/project/reacli/) 和

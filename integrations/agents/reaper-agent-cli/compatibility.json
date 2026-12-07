@@ -2,7 +2,7 @@
   "bundle_version": "0.2.0",
   "reacli": "0.2.0",
   "reaper-parser": "0.2.0",
-  "host": "REAPER 7.48 macOS tested; see candidate live report",
+  "host": "REAPER 7.77 Linux & 7.48 macOS tested; see docs/validation.md",
   "harnesses": {
     "claude": "2.1.236 inspected",
     "codex": "0.153.4 inspected",
