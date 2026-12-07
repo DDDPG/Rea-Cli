@@ -103,8 +103,8 @@ def test_b069_to_b072_cli_contracts(tmp_path: Path, capsys, monkeypatch):
         run_id="r_000001",
         run_dir=tmp_path / "runs/r_000001",
     )
-    with patch("rac.runner.pool.Pool.map", return_value=[fake_proof]):
-        rc_pool = cli_main(["pool", "exec", "--jobs", str(jobs_file)])
+    with patch("rac.runner.pool.Pool.__init__", return_value=None), patch("rac.runner.pool.Pool.map", return_value=[fake_proof]):
+        rc_pool = cli_main(["pool", "exec", "--jobs", str(jobs_file), "--workers-root", str(tmp_path / "workers")])
     out_pool = json.loads(capsys.readouterr().out)
     _gate(
         "B072",

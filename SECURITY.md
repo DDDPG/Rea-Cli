@@ -22,7 +22,7 @@ Provide the affected version or commit, platform, minimal reproduction and
 expected impact through the private channel. Redact sensitive paths and audio
 material. Ordinary correctness bugs belong in the bug-report issue template.
 
-The project is currently alpha. Security fixes target the latest development
+Security fixes target the latest `0.2.x` release and `main` development
 revision; no long-term support branches or guaranteed response times are
 promised. Repository administrators should enable GitHub private vulnerability
 reporting before accepting public users.

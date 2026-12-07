@@ -1,6 +1,6 @@
-# Acceptance layers
+# Verification Boundaries
 
-Match verification strictly to the deliverable and stop immediately once verified:
-- **Static RPP edit / Q&A:** verify in one offline call via `python3 TOOL rac rpp inspect OUTPUT.rpp` (do not launch REAPER for static RPP checks).
-- **Standalone Lua script:** run `python3 TOOL check SCRIPT.lua` (plus one `TOOL run` check only when host runtime state must be proven).
-- **Host / FX / MIDI / Audio render:** inspect `TOOL run` JSON result and check rendered WAV with `python3 TOOL rac verify audio OUT.wav ...` or `rac.media.read_source`.
+- `proof.ok` proves script completion, not operation success — inspect `proof.result` for `*_error` keys and check the actual output artifact once:
+  - `.rpp` -> `python3 TOOL rac rpp inspect OUT.rpp`
+  - `.lua` -> `python3 TOOL check SCRIPT.lua [--headless]`
+  - `.wav` (mono/stereo 16/24-bit PCM) -> `python3 TOOL rac verify audio OUT.wav ...` (`lufs` and `dominant_freq` are approximate test-signal metrics, not mastering compliance meters).

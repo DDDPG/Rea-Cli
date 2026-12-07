@@ -2,70 +2,34 @@
 
 [English](README.md) · [规范首页](../README.zh-CN.md)
 
-本规范面向使用 reacli 构建自动化的开发者，描述当前仓库的调用约定，不代表所有 REAPER 版本。发行包名为 `reacli`，Python 导入名为 `rac`；`rac` 与 `reacli` 是同一 CLI 的别名。外部 Python 负责调度，不直接提供宿主内的 `reaper.*` 对象。
+`reacli` 与 `rac` 是同一 CLI 的别名，Python 导入名为 `rac`。外部 Python 调度一次性隔离的 REAPER 进程，不维护常驻的宿主内会话。
 
 ## 选择执行路径
 
-| 任务 | 建议路径 | 应提供的证据 |
+| 任务 | `0.2.0` 推荐路径 | 验收证据 |
 |---|---|---|
-| 查询或修改语义明确的静态字段 | 离线 `rac.rpp` | 重新解析、目标属性断言、审阅 diff |
-| 生成器已支持的操作 | `rac.luagen.generate` → `rac.runner.run` | 语法预检、proof、保存后属性断言 |
-| folder 深度、多 take、总线 FX、未封装操作 | 在包内 entry 模板中编写 Lua → runner | 相同协议，显式读回对象及参数 |
-| 插件状态、随 tempo 变化的 MIDI、渲染、宿主相关行为 | Lua 调用 REAPER API | 宿主读回；涉及声音时检查音频 |
-| 编写音频或 MIDI 处理器 | JSFX 源码及宿主加载 | DSP 和重新加载测试；Lua 编译器不能代替 |
+| 查询或无损修改静态 RPP 字段 | `reacli rpp inspect` / 离线 `rac.rpp` | 单次重解析/inspect 或语义 diff |
+| 注册表已封装的标准操作 | `reacli run --ops '[...]'` 或 `luagen.generate` → `runner.run` | Proof 无 `*_error` + 保存后工程断言 |
+| 任意原生 ReaScript（Folder、多 Take、Master FX） | `reacli check --headless` + `reacli run [--include] --code '...'` | 855 API 静态预检 + 宿主读回 / 保存工程 |
+| 工程离线渲染为音频 | `reacli render in.rpp out.wav` 或 `rac.media.render` | 新生成 WAV + `verify audio` 数值校验 |
+| 自定义音频/MIDI 效果器 | `$RAC_REAPER_RESOURCE/Effects/` 下编写 JSFX + 宿主渲染 | `TrackFX_AddByName >= 0` + 渲染音频 DSP 验收 |
 
-可组合离线与宿主路径。字段语义不明确时交给宿主；不要杜撰生成器注册表中不存在的 `op`。
+无需宿主运算时优先使用离线 `rac.rpp`；涉及插件状态、PPQ MIDI 或实际声音输出时走无头宿主。
 
 ## 准备环境
 
-在仓库中用 `python -m pip install -e ./packages/reaper-parser -e './packages/reacli[audio,dev]'` 安装，根据任务选择检查范围：
-
-```bash
-rac doctor --profile offline --json
-rac doctor --profile lua --json
-rac init --resource ./automation-resource
-rac doctor --profile full --resource ./automation-resource --json
-```
-
-需要 Python 3.10+；生成 Lua 需要兼容的 Lua 5.3/5.4 编译器；执行需要 REAPER 及平台依赖。配置方法、`RAC_LUAC_BIN`、`RAC_REAPER_BIN` 和资源目录优先级见[环境指南](../../docs/environment.md)。Linux 的显示与音频配置不能直接套用到 macOS。
-
-runner 默认处理实例隔离和启动设置，调用者不用改变 `run()` 的用法。缺少 VST 扫描偏好时默认关闭启动重扫，已有显式插件偏好保留。macOS 命令末尾添加 `-ApplePersistence NO`，针对自动化进程抑制 Cocoa 恢复，不修改全局偏好。这不保证能跳过所有弹窗，新插件可能需要主动扫描。不要用 `killall`、复制 app 的旧配方或“必须关闭所有 REAPER”的全局规则替代 runner。
+Python 3.10+、Lua 5.3/5.4 `luac`、REAPER 7.x、Linux Xvfb/dummy-audio 及 macOS CoreAudio/`-ApplePersistence NO` 配置详见[环境指南](../../docs/environment.md)。runner 默认关闭启动重扫（`vst_scan=2`），严禁用 `killall` 或复制 App 替代隔离调度。
 
 ## 执行和检查
 
-1. 明确输入、输出及媒体位置，使用独立输出并先创建父目录。runner 归档的输入是调用证据，不是沙箱副本；实际打开原工程以保留相对媒体路径。
-2. 调用 `run` 前生成或验证 Lua；`run` 和 `rac exec` 本身不做语法预检。
-3. 使用包内 entry 协议时，通过 `save_as` 持久化修改；只读检查可省略。不要依赖 dirty 标志或退出时自动保存。
-4. 检查 `proof.ok`、proof 格式、`proof.result` 内的操作错误，并重新解析实际输出。成功状态不代表每条生成操作都成功。
-5. 渲染后检查实际生成的新音频、格式和信号，优先使用新文件名，不盲目删除已有渲染。
-
-```python
-from rac.luagen import validate
-from rac.runner import run
-from rac.verify import proof_check
-
-validate("edit.lua")
-proof = run("input.rpp", "edit.lua", save_as="output.rpp",
-            resource="automation-resource", run_root="runs", timeout=60)
-if not proof.ok:
-    raise RuntimeError(proof.to_dict())
-proof_check(proof)
-errors = {k: v for k, v in (proof.result or {}).items() if k.endswith("_error")}
-if errors:
-    raise RuntimeError(errors)
-# 接着断言任务要求的工程或音频属性。
-```
+1. **先静态预检：**`reacli run` 与 `rac.luagen.validate()` 默认同时执行 `luac -p` 语法校验和 855 个原生 `reaper.*` API 名称/参数个数校验（无头模式阻断 `reaper.defer`）；直接调用底层 `runner.run()` / `reacli exec` 前应先调用 `validate()`。
+2. **保护原工程：**runner 打开原工程以解析相对素材路径，持久化修改一律通过 `save_as` 写入独立新路径。
+3. **核查内部错误：**除 `proof.ok` 与 `proof_check(proof)` 外，须确认 `proof.result` 中无 `*_error` 键，再校验保存的 `.rpp` 或 `.wav`。
 
 ## 失败、重试与并发
 
-`timeout`、`reaper_crash`、`proof_missing` 被分类为可重试，但 `run` 不会自动重试。先检查运行目录：缺少 proof 可能由弹窗、脚本不兼容、崩溃或协议失败引起。解决原因或确认重复执行安全后，再进行次数有上限的重试。
-
-`Pool` 在崩溃或缺少 proof 后可能重建并重试一次。它为 worker 分配独立资源目录、拒绝输出冲突并保留输入顺序。资源隔离不约束 Lua 的任意文件写入。直接并发调用必须使用不同资源目录。新建、切分和插入媒体不自动幂等；使用稳定标识或全新输入，存在重名对象时不能只凭名称判断。
+`timeout`、`reaper_crash`、`proof_missing` 标记为可重试，但单次 `run()` 不自动重试；重试前先查运行日志排除弹窗或脚本故障。`Pool` 为各 worker 分配独立资源目录、拦截输出冲突，并在崩溃或缺 proof 时自动重建重试一次。
 
 ## 按任务提供交付证据
 
-记录输入输出、相关的 REAPER/平台/插件版本、脚本、proof 及检查过的属性。媒体随工程保存，或说明合成和环境准备方式。GUI 截图能展示位置，不能证明数值或音频正确。
-
-`state_hash` 只是有限状态摘要，不是全工程身份。语义 diff 默认容忍部分默认字段和 GUID 差异，不证明声音相同。音频检查支持单/双声道 16/24-bit PCM WAV；采样峰值不是 true peak，近似 LUFS 不是合规响度计。
-
-CLI 退出码：`0` 成功；`2` 数据/验证或不可重试执行失败（也包括非空语义 diff）；`3` 可重试的 `exec` 失败；`4` 初始化/分派或 doctor 失败。各命令细节见[完整 API 约定](../../docs/api.md)，平台实测范围见[验证记录](../../docs/validation.md)。
+按交付物做单次匹配验收（静态 RPP 用 `rpp inspect`，独立 Lua 用 `reacli check`，16/24-bit 单/双声道 PCM WAV 用 `verify audio`）。`state_hash` 仅覆盖最多 50 轨/50 标记摘要，语义 diff 不等同于声音一致。退出码（`0`/`2`/`3`/`4`）与覆盖边界见 [docs/api.md](../../docs/api.md) 与 [docs/validation.md](../../docs/validation.md)。

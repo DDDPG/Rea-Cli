@@ -18,8 +18,14 @@ Live tests in this repository verify that:
 - Unicode and space-containing paths work for projects, scripts and resources.
 - Stock ReaEQ, MIDI notes, routing, markers and native RGB colors match values
   read back from REAPER.
+- `0.2.0` fast paths (`reacli check --headless` static 855-API preflight,
+  `reacli rpp inspect`, one-step `reacli run` with `--include` / `--code` /
+  `--ops` / `--render`, and `reacli render`) and 100 edge-case regression bug
+  gates execute deterministically across offline and live suites.
 
-See [tests/test_live.py](../tests/test_live.py) and the live cases in
+See [tests/test_live.py](../tests/test_live.py),
+[tests/test_stage3_efficiency_gates.py](../tests/test_stage3_efficiency_gates.py),
+and the live cases in
 [tests/test_verify.py](../tests/test_verify.py).
 
 CI runs the offline matrix (parser on macOS/Linux/Windows, rac offline on

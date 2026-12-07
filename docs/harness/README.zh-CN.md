@@ -98,4 +98,6 @@ NumPy 原始读取/宿主渲染/处理回写。模板包含通用 Lua inspector 
 音符由 agent 自主创作；验收功能等价，不要求与原音乐逐样本一致，也不包含 52 帧 GIF 截图。
 不能把 CLI 已安装当成端到端通过。覆盖范围见[验证记录](../validation.md)。
 
+## 适配依据
+
 适配依据见[英文页的官方资料链接](README.md#adapter-references)。

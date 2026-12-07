@@ -8,8 +8,10 @@ Choose only the prerequisites needed for your workflow:
 
 - **Offline tools:** Python 3.10+ for RPP parsing/patching, knowledge lookup, and
   PCM WAV checks. REAPER and Lua are unnecessary.
-- **Script generation/preflight:** a Lua 5.3 or 5.4 `luac` compiler. REAPER runs
-  scripts with its embedded Lua; the external compiler checks syntax only.
+- **Script generation/preflight:** a Lua 5.3 or 5.4 `luac` compiler for syntax
+  checking, paired with `rac.luagen.check_api` / `reacli check` static validation
+  against the 855 bundled native ReaScript signatures. REAPER executes scripts
+  with its embedded Lua.
 - **Execution:** an official REAPER 7.x installation on Linux or macOS, plus the
   platform setup below. REAPER is proprietary and supplied under
   [Cockos's terms](https://www.reaper.fm/purchase.php).
@@ -302,8 +304,10 @@ and CLI capabilities are present.
 
 Install Lua 5.3/5.4 (`brew install lua@5.4` on macOS), or set `RAC_LUAC_BIN` to
 its compiler. Lua 5.5 is unsupported. Clear an obsolete explicit override if
-you want automatic discovery. A syntax pass does not guarantee the script's
-ReaScript APIs exist on your installed REAPER version.
+you want automatic discovery. `reacli check` and `rac.luagen.validate()` check
+both Lua syntax and bundled REAPER 7.77 native ReaScript signatures/arity,
+though runtime availability on older hosts or third-party extensions still
+depends on the installed REAPER build.
 
 ### Execution returns proof_missing
 

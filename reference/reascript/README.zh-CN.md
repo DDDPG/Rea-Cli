@@ -2,42 +2,27 @@
 
 [English](README.md) · [规范首页](../README.zh-CN.md)
 
-ReaScript 是宿主 API，Lua 是本库执行模板使用的语言。外部 `import rac` 不等于宿主内的 `reaper_python` 会话。Lua 使用 `reaper.FunctionName(...)`，Python 宿主绑定的参数与返回元组不同；查询目标宿主生成的 API 文档或[官方 API](https://www.reaper.fm/sdk/reascript/reascripthelp.html)，不要机械转换签名。
+外部 `import rac` 负责隔离进程调度；宿主内 Lua 脚本调用原生 `reaper.FunctionName(...)`（[官方文档](https://www.reaper.fm/sdk/reascript/reascripthelp.html)）。编写前用 `rac knowledge api Fn1 Fn2 --compact` 批量核对签名，并用 `reacli check script.lua --headless` 静态预检。
 
 ## 先定位对象再修改
 
-用 `rac knowledge api GetTrack` 查询包内签名，再检查目标 REAPER 是否提供该 API（例如 `reaper.APIExists`）。插入或删除会改变索引；尽量保留稳定标识，结构修改后重新定位，并检查 nil 指针和 API 返回值。重名对象不能靠名称唯一识别。
+轨道与媒体项均为 0 基索引且随增删偏移，结构修改后需重新获取指针并判空：
+- **轨道与 Folder：**总线通过 `GetMasterTrack(0)` 获取（切勿用 `GetTrack(0, -1)`）；Folder 层级由跨轨 `I_FOLDERDEPTH`（`1` 开启、`0` 普通、`-N` 闭合）决定，需核验闭合平衡。
+- **Item、Take 与 MIDI：**多数接口仅作用于 `GetActiveTake(item)`，多 take 需用 `CountTakes`/`GetTake` 显式遍历；MIDI 时间必须经 `MIDI_GetPPQPosFromProjTime` 换算并在编辑后调用 `MIDI_Sort(take)`。
+- **包络与标记：**`GetTrackEnvelopeByName` 需判空，配合 `ScaleToEnvelopeMode` 换算后调用 `Envelope_SortPoints`；`EnumProjectMarkers(i)` 遍历下标 `0..n-1` 与显式 Marker ID 不同。
 
-| 对象 | 操作范围与验证 |
-|---|---|
-| Track / folder | 轨道索引从 0 开始。Folder 深度描述跨轨道关系，要检查闭合深度和路由，不是名称中有 Bus 就成立。 |
-| Item / take | 定位目标 item 和 take；部分 helper 只处理 active take，多 take 需要显式枚举。 |
-| Envelope | 明确所属对象和具体包络；不存在时可能返回 nil。读取 scaling mode，编辑后排序并检查时间/值。 |
-| MIDI | 确认 MIDI take，用宿主 API 换算工程时间，插入后排序；检查音高、通道、力度和位置。 |
-| Marker / region | 遍历位置不等于 marker ID，遍历时同时考虑 marker 和 region。 |
-| Send / master | 区分 send/receive 类别及目标；用 `GetMasterTrack` 获取 master，不用 `GetTrack(0, -1)`。 |
-
-生成器仅覆盖[注册表中的操作](../../packages/reacli/src/rac/luagen/generator.py)。Folder、任意 take 和 master FX 需在 entry 模板中编写自定义 Lua。[Showcase](../../examples/show_session.lua)展示了该路径，Python 构建器负责验证输出工程。
+超出 [OP_REGISTRY](../../packages/reacli/src/rac/luagen/generator.py) 的完整范例见 [examples/show_session.lua](../../examples/show_session.lua) 与 [examples/show_session.py](../../examples/show_session.py)。
 
 ## FX：识别、设置、读回
 
-1. 定位目标 track、master 或 take 及正确 FX 链，匹配已安装插件并检查返回名称。添加失败会返回无效索引，不应继续设置。
-2. 在该实例枚举参数名称和值域，记录插件/版本、链位置和参数身份。不要把单机发现的数值索引写成跨平台约定。
-3. 区分归一化控制值与物理单位。`TrackFX_SetParamNormalized` 使用 0–1；100 Hz 或 -15 dB 不能简单除以某个最大值，插件映射可能非线性。
-4. 读回格式化参数、enabled/bypass/offline 状态；EQ 还要检查 band 类型与启用状态。需要持久化时，保存重开后再检查。
-
-包内 `std_fx.probe` 提供参数和值域信息，但不解决所有插件的物理单位映射。ReaEQ 在适用时优先使用专门 EQ API。其他插件使用有文档的映射，或经过验证且有范围限制的转换，并检查格式化值。未确认单调性或离散行为前，不要直接二分搜索参数。
-
-可验证目标示例：Melody 上启用的 ReaEQ 100 Hz 高通；Chords 长尾混响及明确的 room/damping/wet 值；Bass 压缩器 threshold -15 dB、makeup +3 dB，同时确认 auto makeup；master limiter threshold -4.5 dB。这些是 showcase 目标，不是通用默认值，也不提供可跨版本硬编码的参数索引。见[构建器](../../examples/show_session.py)和 [Lua 实现](../../examples/show_session.lua)。
+1. 断言 `TrackFX_AddByName(...) >= 0` 并核对 `TrackFX_GetFXName`，添加失败时立即中止。
+2. 先通过 `TrackFX_GetParamName` 确认参数身份，不硬编码未经核验的参数序号。
+3. `TrackFX_SetParamNormalized` 仅接受 `0..1` 归一化值而非物理单位（Hz/dB）；ReaEQ 可优先使用 EQ 专用 API，其余单调连续参数应结合 `TrackFX_GetFormattedParamValue` 校准并在保存重开后读回确认。
 
 ## Action 与持久化
 
-有直接 API 时优先使用。调用 action 前，在目标 Action List 确认命令、section 和所需扩展。`NamedCommandLookup` 用于命名命令，不用于验证任意数字 ID。包内 action 索引来自历史版本 REAPER 5.941 / SWS 2.9.7。
-
-不要假定 API 会设置 dirty。Entry 协议处理显式 `save_as`，仍需检查 proof 和新输出。ReaScript 支持 defer，但本库同步 entry 模板不管理异步生命周期；需要异步 UI 时应明确采用另一套生命周期设计。
+优先调用直接 API 而非数字 Action ID（`NamedCommandLookup` 仅解析命名命令；[actions_index.json](../knowledge/reascript/actions_index.json) 仅为历史版本参考）。通过显式 `save_as` 持久化工程，无头同步执行中严禁调用 `reaper.defer()`。
 
 ## 渲染
 
-使用新渲染目录，明确范围、采样率、声道和格式。RPP 块与 API 属性名不同，例如 API `RENDER_FORMAT` 不等于 RPP 中直接写一行 `RENDER_CFG`。格式配置应由目标宿主确认，不凭猜测编造编码字节。为混响/延迟保留适当尾音，并检查实际文件。
-
-弹窗被抑制或进程正常退出，不证明媒体和 FX 已加载。重开并读回相关状态，按任务检查音频。详见[调用规范](../workflow/README.zh-CN.md)、[渲染笔记](../knowledge/reascript/render_internals.md)、[API 陷阱](../knowledge/reascript/api_pitfalls.json)、[历史 action](../knowledge/reascript/actions_index.json)。后三项属于来源资料，不是当前宿主认证。
+渲染输出到全新路径并显式指定采样率、声道数与混响/延迟尾音（推荐 `reacli render` 或 `rac.media.render`）。API `RENDER_FORMAT` 与 RPP `<RENDER_CFG>` 编码结构不同，切勿手拼编码字节；执行后必须校验实际音频产物。参考[调用规范](../workflow/README.zh-CN.md)、[render_internals.md](../knowledge/reascript/render_internals.md) 与 [api_pitfalls.json](../knowledge/reascript/api_pitfalls.json)。
